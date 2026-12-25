@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>석 달간의 소고와 깎아 내기로 단일 규칙 저장소가 진화하는 과정</title>
+</head>
+<body>
+<noscript><img src="ch21-harness-evolution.png" alt="석 달간의 소고와 깎아 내기로 단일 규칙 저장소가 진화하는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 21장. 석 달의 소고와 깎아 내기 (~/myagents 3개월 실측 진화, 2026-10~12, 3,348커밋).
+ *
+ * 10월 초 도구별 폴더 동기화(rules 0편)에서 출발해 10월 중하순 rules/ 신설과
+ * ~/myagents 개명 및 11개 워크스페이스 분리, 11월 자동 메모리 450개 정리 후
+ * 비활성화와 14개 영역 확장, 다섯 도구(Claude, Codex, Gemini CLI, Antigravity,
+ * Kiro) global/ 단일 진입, 12월 초 도구와 Git 훅 전면 폐기를 거쳐 41편의 규칙과
+ * 91개의 루프로 정련되는 과정을 실제 수치로 보여 준다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const SAGE = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = 'ui-monospace, Menlo, Consolas, monospace'
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 타임라인 (총 30초)
+  const T_OCT1 = 2.0
+  const T_OCT2 = 6.5
+  const T_NOV_MEM = 11.2
+  const T_NOV_UNI = 15.6
+  const T_DEC_HOOK = 20.0
+  const T_FINAL = 24.8
+  const END = 30.0
+
+  // 실측 스냅샷 (2026-10-10 ~ 2026-12-25)
+  const DATES = ['10/10', '10/20', '10/31', '11/10', '11/20', '11/30', '12/10', '12/25']
+  const RULES = [0, 13, 15, 42, 43, 41, 41, 41]
+  const LOOPS = [45, 46, 53, 65, 67, 85, 86, 91]
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 726 : 478
+    P = {
+      W, H, narrow, font: view.font,
+      steps: narrow ? { x: 12, y: 24, w: 326, h: 244 } : { x: 14, y: 28, w: 356, h: 226 },
+      entry: narrow ? { x: 12, y: 282, w: 326, h: 204 } : { x: 384, y: 28, w: 324, h: 226 },
+      chart: narrow ? { x: 12, y: 500, w: 326, h: 214 } : { x: 14, y: 268, w: 694, h: 196 },
+    }
+  }
+
+  function txt(pen, x, y, str, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font, maxW } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    if (maxW) pen.fillText(str, x, y, maxW)
+    else pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function card(pen, x, y, w, h, r = 5, blur = 10) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.16)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.85
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, str, bg, fg, alpha, size = 11) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = size + 8
+    pen.fillStyle = rgba(bg, 1)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.fillStyle = rgba(fg, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + h - 5)
+    pen.restore()
+    return w
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 1. 석 달 4단계 전환 카드 ---- */
+  function drawSteps(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.steps
+    const come = phase(time, 0, 0.8)
+    txt(pen, x + 2, y - 8, 'git log ~/myagents (3,348 commits)', come, { size: 11.5, weight: 700, font: MONO, color: TEAL })
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 11)
+
+    const items = [
+      { m: '10월 초', men: 'Early Oct', c: 'rules 0', desc: L('도구별 폴더 동기화, 개별 지침 추가', 'Tool sync, ad-hoc notes'), t: T_OCT1, col: BLUE },
+      { m: '10월 중하', men: 'Mid-Late Oct', c: 'Oct 840', desc: L('rules/ 신설, ~/myagents 개명, 11개 영역', 'rules/ router, ~/myagents, 11 ws'), t: T_OCT2, col: TEAL },
+      { m: '11월', men: 'Nov', c: '1,800', desc: L('메모리 450개 OFF, global/ 통합, 14영역', '450 mem OFF, global/, 14 ws'), t: T_NOV_MEM, col: CORAL },
+      { m: '12월', men: 'Dec', c: '708', desc: L('도구와 Git 훅 폐기, 91개 루프 정련', 'Drop all hooks, refine 91 loops'), t: T_DEC_HOOK, col: SAGE },
+    ]
+
+    const pad = 10
+    const rowH = P.narrow ? 52 : 48
+    items.forEach((it, i) => {
+      const ry = y + 12 + i * (rowH + 5)
+      const active = time >= it.t
+      const hi = lit(time, it.t, it.t + 3.2)
+      pen.fillStyle = hi > 0 ? rgba(MARK, 0.34 * hi) : rgba(active ? it.col : INK, active ? 0.08 : 0.03)
+      pen.beginPath()
+      pen.roundRect(x + pad, ry, w - pad * 2, rowH, 5)
+      pen.fill()
+
+      pill(pen, x + pad + 8, ry + 7, L(it.m, it.men), active ? it.col : [180, 192, 194], [255, 255, 255], 0.55 + 0.45 * (active ? 1 : 0), 11)
+      txt(pen, x + w - pad - 10, ry + 20, it.c, active ? 0.9 : 0.45, { size: 11, weight: 700, align: 'right', font: MONO, color: active ? it.col : INK })
+      txt(pen, x + pad + 10, ry + rowH - 10, it.desc, active ? 1 : 0.48, { size: 11.5, weight: active ? 600 : 400, maxW: w - pad * 2 - 20 })
+    })
+    pen.restore()
+  }
+
+  /* ---- 2. 다섯 도구 단일 진입 & 덜어 낸 두 장치 ---- */
+  function drawEntry(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.entry
+    const come = phase(time, 0.5, 1.3)
+    txt(pen, x + 2, y - 8, L('단일 진입과 덜어 낸 장치', 'Unified entry & pruned extras'), come, { size: 11.5, weight: 700, color: TEAL })
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 11)
+
+    const tools = ['Claude', 'Codex', 'Gemini', 'Antigravity', 'Kiro']
+    const uniP = phase(time, T_NOV_UNI, T_NOV_UNI + 1.4)
+    const pad = 12
+    const gap = 5
+    const tw = (w - pad * 2 - gap * 4) / 5
+
+    // 상단 5개 도구 칩
+    tools.forEach((name, i) => {
+      const tx = x + pad + i * (tw + gap)
+      const ty = y + 14
+      pen.fillStyle = rgba(TEAL, 0.08 + 0.1 * uniP)
+      pen.beginPath()
+      pen.roundRect(tx, ty, tw, 28, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(TEAL, 0.35 + 0.4 * uniP)
+      pen.lineWidth = 1
+      pen.stroke()
+      txt(pen, tx + tw / 2, ty + 18, name, 1, { size: 11, weight: 600, align: 'center', color: INK, maxW: tw - 4 })
+
+      // 아래 화살표 선
+      pen.strokeStyle = rgba(TEAL, 0.3 + 0.6 * uniP)
+      pen.lineWidth = 1.4
+      pen.beginPath()
+      pen.moveTo(tx + tw / 2, ty + 28)
+      pen.lineTo(x + w / 2, y + 66)
+      pen.stroke()
+    })
+
+    // 중앙 단일 진입 박스
+    const hiU = lit(time, T_NOV_UNI, T_NOV_UNI + 2.8)
+    pen.fillStyle = hiU > 0 ? rgba(MARK, 0.38 * hiU) : rgba(TEAL, 0.12)
+    pen.beginPath()
+    pen.roundRect(x + pad, y + 66, w - pad * 2, 42, 6)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.5)
+    pen.lineWidth = 1.2
+    pen.stroke()
+    txt(pen, x + w / 2, y + 84, '~/myagents/global/ -> rules/ & loops/', 1, { size: 11, weight: 700, align: 'center', font: MONO, color: TEAL, maxW: w - pad * 2 - 10 })
+    txt(pen, x + w / 2, y + 101, L('어떤 도구든 같은 Markdown 규칙을 읽음', 'Every agent reads the same Markdown rules'), 0.9, { size: 11, align: 'center' })
+
+    // 하단 덜어 낸 2개 (자동 메모리, 도구/Git 훅)
+    const memOff = phase(time, T_NOV_MEM, T_NOV_MEM + 1.4)
+    const hookOff = phase(time, T_DEC_HOOK, T_DEC_HOOK + 1.4)
+    const bx = x + pad
+    const bw = w - pad * 2
+
+    const drawPruned = (ry, label, status, p, hiAt) => {
+      const hi = lit(time, hiAt, hiAt + 2.5)
+      pen.fillStyle = hi > 0 ? rgba(MARK, 0.35 * hi) : rgba(CORAL, 0.06 + 0.06 * p)
+      pen.beginPath()
+      pen.roundRect(bx, ry, bw, 36, 5)
+      pen.fill()
+      txt(pen, bx + 10, ry + 22, label, 1 - 0.35 * p, { size: 11.5, weight: 600, maxW: bw - 105 })
+      if (p > 0.15) {
+        pen.save()
+        pen.font = `600 11.5px ${P.font}`
+        const tw = Math.min(pen.measureText(label).width, bw - 108)
+        pen.strokeStyle = rgba(CORAL, 0.85 * p)
+        pen.lineWidth = 1.6
+        pen.beginPath()
+        pen.moveTo(bx + 9, ry + 18)
+        pen.lineTo(bx + 9 + tw * p, ry + 18)
+        pen.stroke()
+        pen.restore()
+        pill(pen, bx + bw - 92, ry + 8, status, CORAL, [255, 255, 255], p, 11)
+      }
+    }
+
+    drawPruned(y + 122, L('도구 내장 자동 메모리 (450개)', 'Built-in auto memory (450)'), L('정리 후 OFF', 'Moved & OFF'), memOff, T_NOV_MEM)
+    drawPruned(y + (P.narrow ? 162 : 168), L('세션, 도구, Git 커밋 훅', 'Session / tool / Git hooks'), L('전면 폐기', 'Removed'), hookOff, T_DEC_HOOK)
+    pen.restore()
+  }
+
+  /* ---- 3. 실측 규칙 수(41편 동결) vs 루프 수(91개 정련) 차트 ---- */
+  function drawChart(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.chart
+    const come = phase(time, 0.9, 1.7)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 11)
+
+    txt(pen, x + 14, y + 21, L('석 달 실측 궤적: 규칙은 41편에서 멈추고 루프는 91개로 정련', '3-month trajectory: rules plateau at 41, loops refine to 91'), 1, { size: 11.5, weight: 700, maxW: w - 28 })
+
+    const padL = 38
+    const padR = P.narrow ? 72 : 108
+    const padT = 38
+    const padB = 34
+    const cw = w - padL - padR
+    const ch = h - padT - padB
+    const gx = x + padL
+    const gy = y + padT
+    const maxV = 100
+
+    const sx = (i) => gx + (i / (DATES.length - 1)) * cw
+    const sy = (v) => gy + ch - (v / maxV) * ch
+
+    // 가로 눈금
+    for (const v of [0, 50, 100]) {
+      const yy = sy(v)
+      pen.strokeStyle = 'rgba(38,56,58,0.1)'
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(gx, yy)
+      pen.lineTo(gx + cw, yy)
+      pen.stroke()
+      txt(pen, gx - 6, yy + 4, String(v), 0.7, { size: 11, align: 'right', font: MONO })
+    }
+
+    // X축 날짜 (좁은 화면은 겹침 방지를 위해 4개 지점만 표시)
+    DATES.forEach((d, i) => {
+      if (P.narrow && ![0, 2, 5, 7].includes(i)) return
+      txt(pen, sx(i), gy + ch + 16, d, 0.75, { size: 11, align: 'center', font: MONO })
+    })
+
+    // 진행률
+    const prog = phase(time, T_OCT1, T_FINAL + 1.6)
+    const drawCurve = (vals, col, lw) => {
+      const segs = vals.length - 1
+      const total = prog * segs
+      if (total <= 0) return
+      pen.save()
+      pen.strokeStyle = rgba(col, 0.95)
+      pen.lineWidth = lw
+      pen.beginPath()
+      pen.moveTo(sx(0), sy(vals[0]))
+      for (let i = 0; i < segs; i++) {
+        const t = clamp(total - i)
+        if (t <= 0) break
+        pen.lineTo(mix(sx(i), sx(i + 1), t), mix(sy(vals[i]), sy(vals[i + 1]), t))
+      }
+      pen.stroke()
+      for (let i = 0; i < vals.length; i++) {
+        if (total >= i - 0.05) dotAt(pen, sx(i), sy(vals[i]), 3.3, col)
+      }
+      pen.restore()
+    }
+
+    drawCurve(LOOPS, BLUE, 2.5)
+    drawCurve(RULES, TEAL, 2.5)
+
+    // 주요 마커: 11/07 메모리 OFF (index ~2.7), 12/06 훅 폐기 (index ~5.6)
+    const m1 = phase(time, T_NOV_MEM, T_NOV_MEM + 1.0)
+    if (m1 > 0) {
+      const mx = sx(2.7)
+      pen.save()
+      pen.strokeStyle = rgba(CORAL, 0.65 * m1)
+      pen.setLineDash([3, 3])
+      pen.beginPath()
+      pen.moveTo(mx, gy)
+      pen.lineTo(mx, gy + ch)
+      pen.stroke()
+      pen.setLineDash([])
+      pen.restore()
+      txt(pen, mx - 4, gy + 12, L('메모리 OFF', 'Mem OFF'), m1, { size: 11, weight: 600, align: 'right', color: CORAL })
+    }
+
+    const m2 = phase(time, T_DEC_HOOK, T_DEC_HOOK + 1.0)
+    if (m2 > 0) {
+      const mx = sx(5.6)
+      pen.save()
+      pen.strokeStyle = rgba(CORAL, 0.65 * m2)
+      pen.setLineDash([3, 3])
+      pen.beginPath()
+      pen.moveTo(mx, gy)
+      pen.lineTo(mx, gy + ch)
+      pen.stroke()
+      pen.setLineDash([])
+      pen.restore()
+      txt(pen, mx - 4, sy(18), L('훅 폐기', 'Hooks OFF'), m2, { size: 11, weight: 600, align: 'right', color: CORAL })
+    }
+
+    // 끝점 값 라벨 (오른쪽 여백에 정렬해 선과 겹치지 않게 배치)
+    const fin = phase(time, T_FINAL, T_FINAL + 1.6)
+    if (fin > 0) {
+      const hi = lit(time, T_FINAL, T_FINAL + 2.6)
+      if (hi > 0) {
+        pen.fillStyle = rgba(MARK, 0.65 * hi)
+        pen.beginPath()
+        pen.arc(sx(7), sy(91), 9, 0, Math.PI * 2)
+        pen.arc(sx(7), sy(41), 9, 0, Math.PI * 2)
+        pen.fill()
+      }
+      dotAt(pen, sx(7), sy(91), 4.2, BLUE)
+      dotAt(pen, sx(7), sy(41), 4.2, TEAL)
+      txt(pen, sx(7) + 8, sy(91) + 4, L('루프 91개', '91 loops'), fin, { size: 11.5, weight: 700, align: 'left', color: BLUE, maxW: padR - 12 })
+      txt(pen, sx(7) + 8, sy(41) + 4, L('규칙 41편', '41 rules'), fin, { size: 11.5, weight: 700, align: 'left', color: TEAL, maxW: padR - 12 })
+    }
+
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawSteps(pen, time, view)
+    drawEntry(pen, time, view)
+    drawChart(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 726] : [722, 478]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_OCT2) return L('10월 초에는 별도의 rules 폴더 없이 도구별 폴더를 동기화하며 개별 지침을 덧붙이는 단계에서 출발한다.', 'Early October starts with tool-specific folders and ad-hoc notes before creating a rules directory.')
+      if (time < T_NOV_MEM) return L('10월 중하순 rules 단일 라우팅과 11개 업무 영역을 세우고 저장소 이름을 ~/myagents로 바꾸어 도구 독립성을 세운다.', 'Mid-to-late October adds the rules router, splits 11 workspaces, and renames the repo to ~/myagents.')
+      if (time < T_NOV_UNI) return L('11월 초 자동 메모리 450개를 정본 문서로 옮기고 도구 내장 메모리를 모두 끄며 업무 영역을 14개로 확장한다.', 'In November, 450 built-in memories are moved to Git docs, auto-memory is turned off, and workspaces grow to 14.')
+      if (time < T_DEC_HOOK) return L('Claude, Codex, Gemini CLI, Antigravity, Kiro가 모두 ~/myagents/global/ 단일 진입 파일로 들어오게 연결한다.', 'Claude, Codex, Gemini CLI, Antigravity, and Kiro all symlink into ~/myagents/global/ to read the same rules.')
+      if (time < T_FINAL) return L('12월 초 한 달간 시험한 세션, 도구, Git 훅을 전면 폐기하고 일반 텍스트 규칙과 직접 실행 검사로 단순화한다.', 'In early December, tool and Git hooks are removed in favor of plain Markdown rules and runnable scripts.')
+      return L('석 달 동안 3,348번의 커밋으로 깎아 낸 결과 규칙 파일은 41편에서 안정되고 반복 업무 루프는 91개로 정교해졌다.', 'After 3,348 commits over three months, rules stay flat at 41 while repeatable loops refine to 91.')
+    },
+    alt: ({ L }) =>
+      L(
+        '2026년 10월부터 12월까지 3,348건의 커밋으로 단일 규칙 저장소 ~/myagents가 진화하는 과정. 자동 메모리 450개 정리 후 끄기와 훅 전면 폐기, 다섯 도구 단일 진입을 거쳐 규칙 파일은 41편에서 동결되고 등록 루프는 91개로 정교해진다.',
+        'Three-month evolution of ~/myagents across 3,348 commits: 450 built-in memories and hooks are removed, five tools share one entry point, rules stay flat at 41, and loops grow to 91.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

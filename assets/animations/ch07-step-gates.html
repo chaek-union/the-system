@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>자료 접수 단계, 승인 관문과 네 가지 완료 판정</title>
+<title>자료 접수 다섯 단계, 승인 관문과 네 가지 완료 판정</title>
 </head>
 <body>
-<noscript><img src="ch07-step-gates.png" alt="서열 파일 12개를 check_delivery.py로 점검해 문제 파일 2개(B03-R-2, B05-R-3)는 발송 승인 관문에 보류하고 정상 파일 10개는 원자료 위치에 보관한 뒤 done-check.md에 작성, 저장, 발송, 업무 완료를 따로 판정하는 그림" style="width:100%"></noscript>
+<noscript><img src="ch07-step-gates.png" alt="자료 접수 다섯 단계, 승인 관문과 네 가지 완료 판정" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
@@ -609,7 +609,7 @@
     },
     alt: ({ L }) =>
       L(
-        'data-intake.md 다섯 단계가 서열 파일 12개에 차례로 적용된다. check_delivery.py가 B03-R-2(체크섬 불일치)와 B05-R-3(이름 불일치)을 찾아 보류와 발송 승인 관문으로 나누고, 정상 파일 10개는 /data/raw/에 보관해 10/10 재검증한다. done-check.md는 작성, 저장, 발송, 업무 완료를 따로 판정해 부분 완료로 기록한다.',
+        'data-intake.md 다섯 단계가 서열 파일 12개에 차례로 적용된다. check_delivery.py가 B03-R-2(체크섬 불일치)와 B05-R-3(이름 불일치)을 찾아 보류와 발송 승인 관문으로 나누고 정상 파일 10개는 /data/raw/에 보관해 10/10 재검증한다. done-check.md는 작성, 저장, 발송, 업무 완료를 따로 판정해 부분 완료로 기록한다.',
         'data-intake.md runs step by step on 12 incoming FASTQ files. check_delivery.py flags B03-R-2 and B05-R-3 into a hold and send-approval gate while the 10 valid files copy to read-only raw storage (10/10 verified). done-check.md marks drafted, stored, sent, and task done separately as partial completion.'
       ),
   })

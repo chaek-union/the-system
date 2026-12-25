@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>접수함의 반복 기록이 네 가지 수정으로 이어지는 과정</title>
+<title>규칙 접수함의 반복 기록이 경로, 검사, 삭제, 보류로 반영되는 과정</title>
 </head>
 <body>
-<noscript><img src="ch09-inbox-promotion.png" alt="rules/inbox.md에 쌓인 반복 오류가 경로 수정, check_links.py 검사, PNG 문장 삭제, 미사용 루프 보류로 정리되는 과정" style="width:100%"></noscript>
+<noscript><img src="ch09-inbox-promotion.png" alt="규칙 접수함의 반복 기록이 경로, 검사, 삭제, 보류로 반영되는 과정" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
@@ -682,7 +682,7 @@
     caption(time, { L }) {
       if (time < 4.0) return L('에이전트가 틀린 일은 바로 규칙을 늘리지 않고 rules/inbox.md에 한 줄씩 적는다.', 'Each agent mistake is logged as a single row in rules/inbox.md instead of expanding prose rules at once.')
       if (time < 8.8) return L('같은 실수가 다른 세션에서 두세 번 되풀이되면 횟수가 쌓인다.', 'When the same mistake repeats across two or three sessions, the counter climbs.')
-      if (time < 12.0) return L('한 달에 한 번 사람이 모아 읽는다. 한 번뿐인 요청은 버리고, 되풀이된 항목과 안 쓰는 루프를 고른다.', 'In monthly review, a person drops one-off remarks and selects repeated failures and unused loops.')
+      if (time < 12.0) return L('한 달에 한 번 사람이 모아 읽는다. 한 번뿐인 요청은 버리고 되풀이된 항목과 안 쓰는 루프를 고른다.', 'In monthly review, a person drops one-off remarks and selects repeated failures and unused loops.')
       if (time < 16.0) return L('규칙이 이미 있었는데 못 찾았다면 문장을 덧붙이지 않고 rules/index.md의 경로를 고친다.', 'When a rule already existed, update its routing path in rules/index.md instead of adding prose.')
       if (time < 20.0) return L('끊긴 링크나 파일 누락처럼 기계가 판정할 일은 실행 스크립트 check_links.py로 옮긴다.', 'Mechanical checks such as broken links move into the executable script check_links.py.')
       if (time < 24.0) return L('더는 맞지 않는 PNG 저장 문장은 지워서 규칙 파일의 길이를 줄인다.', 'Stale rules such as duplicate PNG saving are deleted so the rule file stays short.')
@@ -690,7 +690,7 @@
     },
     alt: ({ L }) =>
       L(
-        '왼쪽의 rules/inbox.md에 반복 오류가 한 줄씩 쌓이고, 2~3회 되풀이된 항목과 0회 미사용 루프가 오른쪽의 네 파일로 반영된다. rules/index.md 경로 수정, check_links.py 실행 검사 이전, records.md의 PNG 문장 삭제, loops/index.md의 보류 표시가 함께 놓인다.',
+        '왼쪽의 rules/inbox.md에 반복 오류가 한 줄씩 쌓이고 2~3회 되풀이된 항목과 0회 미사용 루프가 오른쪽의 네 파일로 반영된다. rules/index.md 경로 수정, check_links.py 실행 검사 이전, records.md의 PNG 문장 삭제, loops/index.md의 보류 표시가 함께 놓인다.',
         'Repeated mistakes accumulate row by row in rules/inbox.md on the left, then promote into four concrete updates on the right: a routing update in rules/index.md, an executable check in check_links.py, deletion of the stale PNG rule in records.md, and marking an unused loop on hold in loops/index.md.'
       ),
   })

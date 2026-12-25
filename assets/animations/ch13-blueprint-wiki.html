@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>연구 설계도와 문단 상태의 변화</title>
+<title>연구 설계도 색인의 연결과 문단 상태가 설계에서 확정으로 바뀌는 과정</title>
 </head>
 <body>
-<noscript><img src="ch13-blueprint-wiki.png" alt="연구 설계도 색인, 섹션 R1, R2, R3, 그림 F1, 자료 A1–A3, 문헌 L1과 문단 상태 변화" style="width:100%"></noscript>
+<noscript><img src="ch13-blueprint-wiki.png" alt="연구 설계도 색인의 연결과 문단 상태가 설계에서 확정으로 바뀌는 과정" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
  * 13장. 작은 위키가 된 논문 한 편.
  *
  * blueprint/index.md가 섹션 쪽(R1 -> R2 -> R3)을 넘기는 질문으로 잇고, 그림 쪽(F1),
- * 자료 코드(A1–A3), 문헌(L1)을 연결한다. R1.P1의 상태 배지는 근거 파일 challenge.tsv(A2)가
+ * 자료 코드(A1~A3), 문헌(L1)을 연결한다. R1.P1의 상태 배지는 근거 파일 challenge.tsv(A2)가
  * 도착하고 사람이 대조할 때만 설계 -> 대기 -> 작성 -> 확정으로 한 단계씩 바뀐다.
  */
 (() => {
@@ -569,7 +569,7 @@
     })
   }
 
-  /* ---- 그림 쪽 F1, 결과 파일 A1–A3, 문헌 L1 ---- */
+  /* ---- 그림 쪽 F1, 결과 파일 A1~A3, 문헌 L1 ---- */
 
   function drawResources(pen, time, view) {
     const come = phase(time, T_LINKED, T_LINKED + 0.75)
@@ -859,7 +859,7 @@
     caption(time, { L }) {
       if (time < T_HANDOFF) return L('연구 설계도 색인(blueprint/index.md)이 논문의 뼈대와 섹션 R1, R2, R3을 나눈다.', 'The blueprint index separates the paper skeleton and section pages R1, R2 and R3.')
       if (time < T_LINKED) return L('앞 섹션이 넘긴 질문을 다음 섹션이 받아 이야기가 R1에서 R2, R3으로 이어진다.', 'Each section hands a question to the next, linking R1 to R2 and R3 in sequence.')
-      if (time < T_PLAN) return L('그림 쪽(F1), 결과 파일(A1–A3), 문헌(L1)을 모두 코드와 링크로 잇는다.', 'Figure page F1, result files A1–A3 and literature L1 connect through explicit codes.')
+      if (time < T_PLAN) return L('그림 쪽(F1), 결과 파일(A1~A3), 문헌(L1)을 모두 코드와 링크로 잇는다.', 'Figure page F1, result files A1~A3 and literature L1 connect through explicit codes.')
       if (time < T_WAIT) return L('문단 R1.P1은 주장만 정한 설계 상태에서 시작한다. 근거 없는 문장은 쓰지 않는다.', 'Paragraph R1.P1 starts in Plan status with only its claim and no unsupported draft.')
       if (time < T_ARRIVE) return L('필요한 결과 파일 A2가 아직 없으면 상태를 대기로 두고 [대기: A2]라고 표시한다.', 'Until result file A2 arrives, status moves to Wait with an explicit [Wait: A2] tag.')
       if (time < T_DRAFT) return L('결과 파일 challenge.tsv(A2)가 폴더에 도착해 평균 차이 1.13과 p값을 제공한다.', 'Result file challenge.tsv (A2) arrives with mean difference 1.13 and p = 0.0010.')
@@ -868,8 +868,8 @@
     },
     alt: ({ L }) =>
       L(
-        'blueprint/index.md가 섹션 R1, R2, R3을 넘기는 질문으로 잇고 그림 F1, 자료 코드 A1–A3, 문헌 L1을 연결한다. R1.P1의 상태는 challenge.tsv가 도착하고 담당자가 대조함에 따라 설계, 대기, 작성, 확정 순으로 바뀐다.',
-        'blueprint/index.md links sections R1, R2 and R3 through hand-off questions alongside figure F1, codes A1–A3 and literature L1. Paragraph R1.P1 transitions from Plan to Wait, Draft, and Final only as challenge.tsv arrives and is checked.'
+        'blueprint/index.md가 섹션 R1, R2, R3을 넘기는 질문으로 잇고 그림 F1, 자료 코드 A1~A3, 문헌 L1을 연결한다. R1.P1의 상태는 challenge.tsv가 도착하고 담당자가 대조함에 따라 설계, 대기, 작성, 확정 순으로 바뀐다.',
+        'blueprint/index.md links sections R1, R2 and R3 through hand-off questions alongside figure F1, codes A1~A3 and literature L1. Paragraph R1.P1 transitions from Plan to Wait, Draft, and Final only as challenge.tsv arrives and is checked.'
       ),
   })
 })()

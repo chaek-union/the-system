@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>단일 규칙 저장소와 MCP 연결로 연구책임자의 메일, 캘린더, 행정 서식을 처리하는 루프</title>
+</head>
+<body>
+<noscript><img src="ch19-pi-mcp-loops.png" alt="단일 규칙 저장소와 MCP 연결로 연구책임자의 메일, 캘린더, 행정 서식을 처리하는 루프" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 19장. 메일, 캘린더, 행정을 묶는 연구책임자의 루프.
+ *
+ * 초청 강연 메일이 도착하면 에이전트는 단일 규칙 저장소(~/myagents)에서
+ * 행사 워크스페이스와 5단계 루프를 읽고 Gmail MCP 조회, Calendar MCP 강의 및
+ * 왕복 이동 시간 대조, HWPX 지급 서식 사본 작성과 렌더링 확인을 자동 수행한다.
+ * 외부 메일 발송과 일정 변경 앞에서는 승인 관문에서 멈추어 사람의 명시적 승인을
+ * 받은 뒤에만 발송 영수증을 기록한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const SAGE = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = 'ui-monospace, Menlo, Consolas, monospace'
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 타임라인 (총 30초)
+  const T_MAIL = 2.0
+  const T_CAL = 6.5
+  const T_DRAFT = 11.2
+  const T_GATE1 = 14.5
+  const T_HWPX = 18.2
+  const T_RENDER = 21.8
+  const T_APPROVE = 25.0
+  const END = 30.0
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 726 : 478
+    P = {
+      W, H, narrow, font: view.font,
+      hub: narrow ? { x: 12, y: 24, w: 326, h: 176 } : { x: 14, y: 28, w: 204, h: 436 },
+      gmail: narrow ? { x: 12, y: 214, w: 326, h: 112 } : { x: 234, y: 28, w: 238, h: 136 },
+      cal: narrow ? { x: 12, y: 338, w: 326, h: 116 } : { x: 234, y: 178, w: 238, h: 136 },
+      hwpx: narrow ? { x: 12, y: 466, w: 326, h: 112 } : { x: 234, y: 328, w: 238, h: 136 },
+      gate: narrow ? { x: 12, y: 590, w: 326, h: 124 } : { x: 488, y: 28, w: 220, h: 436 },
+    }
+  }
+
+  function txt(pen, x, y, str, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font, maxW } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    if (maxW) pen.fillText(str, x, y, maxW)
+    else pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function card(pen, x, y, w, h, r = 5, blur = 10) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.16)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.85
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, str, bg, fg, alpha, size = 11) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = size + 8
+    pen.fillStyle = rgba(bg, 1)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.fillStyle = rgba(fg, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + h - 5)
+    pen.restore()
+    return w
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, s, time, busy, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.1 * Math.sin(1.8 * time))
+    pen.scale(s, s)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.45 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 36 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  function arrow(pen, x1, y1, x2, y2, color, alpha, dash = []) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.strokeStyle = rgba(color, alpha)
+    pen.fillStyle = rgba(color, alpha)
+    pen.lineWidth = 1.6
+    pen.setLineDash(dash)
+    pen.beginPath()
+    pen.moveTo(x1, y1)
+    pen.lineTo(x2, y2)
+    pen.stroke()
+    pen.setLineDash([])
+    const ang = Math.atan2(y2 - y1, x2 - x1)
+    const sz = 6
+    pen.beginPath()
+    pen.moveTo(x2, y2)
+    pen.lineTo(x2 - sz * Math.cos(ang - 0.45), y2 - sz * Math.sin(ang - 0.45))
+    pen.lineTo(x2 - sz * Math.cos(ang + 0.45), y2 - sz * Math.sin(ang + 0.45))
+    pen.closePath()
+    pen.fill()
+    pen.restore()
+  }
+
+  /* ---- 1. 단일 규칙 저장소 & 5단계 루프 ---- */
+  function drawHub(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.hub
+    const come = phase(time, 0, 0.8)
+    txt(pen, x + 2, y - 8, '~/myagents', come, { size: 11.5, weight: 700, font: MONO, color: TEAL })
+    txt(pen, x + w - 2, y - 8, L('단일 규칙 저장소', 'Single rule repo'), come * 0.85, { size: 11, weight: 600, align: 'right' })
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 11)
+
+    const pad = 10
+    pen.fillStyle = rgba(TEAL, 0.1)
+    pen.beginPath()
+    pen.roundRect(x + pad, y + 10, w - pad * 2, 24, 4)
+    pen.fill()
+    txt(pen, x + pad + 8, y + 26, 'workspaces/meetings + L70', 1, { size: 11, weight: 600, font: MONO, color: TEAL, maxW: w - pad * 2 - 14 })
+
+    const steps = [
+      { n: '1', k: L('초청 접수 (메일 추출)', '1. Extract invite terms'), t: T_MAIL, c: BLUE },
+      { n: '2', k: L('일정과 이동 시간 대조', '2. Calendar & travel'), t: T_CAL, c: BLUE },
+      { n: '3', k: L('수락 회신 초안과 승인', '3. Reply draft + gate'), t: T_DRAFT, c: CORAL },
+      { n: '4', k: L('준비와 발표 자료 보관', '4. Prep & slide deck'), t: T_HWPX - 2.0, c: SAGE },
+      { n: '5', k: L('지급 서식 사본과 발송', '5. HWPX copy + send'), t: T_HWPX, c: TEAL },
+    ]
+
+    if (P.narrow) {
+      const colW = (w - pad * 2 - 6) / 2
+      steps.forEach((st, i) => {
+        const col = i < 3 ? 0 : 1
+        const row = i < 3 ? i : i - 3
+        const rx = x + pad + col * (colW + 6)
+        const ry = y + 42 + row * 40
+        const active = time >= st.t
+        const hi = lit(time, st.t, st.t + 2.8)
+        pen.fillStyle = hi > 0 ? rgba(MARK, 0.35 * hi) : rgba(active ? st.c : INK, active ? 0.08 : 0.03)
+        pen.beginPath()
+        pen.roundRect(rx, ry, colW, 34, 4)
+        pen.fill()
+        txt(pen, rx + 7, ry + 15, `${st.n}.`, active ? 1 : 0.5, { size: 11, weight: 700, color: active ? st.c : INK })
+        txt(pen, rx + 21, ry + 15, st.k.replace(/^\d+\.\s*/, ''), active ? 1 : 0.55, { size: 11, weight: active ? 600 : 400, maxW: colW - 26 })
+        if (active) {
+          txt(pen, rx + 21, ry + 29, i === 2 || i === 4 ? L('관문 멈춤', 'Gate stop') : L('자동 실행', 'Auto'), 0.85, { size: 11, color: i === 2 || i === 4 ? CORAL : SAGE })
+        }
+      })
+      robot(pen, x + w - 42, y + h - 32, 0.56, time, lit(time, 1.0, 26.0), 1)
+    } else {
+      steps.forEach((st, i) => {
+        const ry = y + 46 + i * 58
+        const active = time >= st.t
+        const hi = lit(time, st.t, st.t + 3.0)
+        pen.fillStyle = hi > 0 ? rgba(MARK, 0.38 * hi) : rgba(active ? st.c : INK, active ? 0.08 : 0.035)
+        pen.beginPath()
+        pen.roundRect(x + pad, ry, w - pad * 2, 48, 5)
+        pen.fill()
+        pen.strokeStyle = rgba(active ? st.c : INK, active ? 0.35 : 0.12)
+        pen.lineWidth = 0.9
+        pen.stroke()
+
+        txt(pen, x + pad + 9, ry + 19, `${st.n}. ${st.k.replace(/^\d+\.\s*/, '')}`, active ? 1 : 0.52, { size: 11.5, weight: active ? 600 : 400, color: active ? INK : INK, maxW: w - pad * 2 - 16 })
+        const tag = i === 2 || i === 4 ? L('발송 승인 필요', 'Send approval') : L('조회와 사본 자동', 'Read / copy auto')
+        txt(pen, x + pad + 9, ry + 38, tag, active ? 0.9 : 0.4, { size: 11, weight: 600, color: i === 2 || i === 4 ? CORAL : SAGE })
+      })
+      // 하단 에이전트
+      const busy = lit(time, T_MAIL, T_APPROVE)
+      robot(pen, x + w / 2, y + h - 46, 0.72, time, busy, 1)
+      txt(pen, x + w / 2, y + h - 10, L('어느 도구든 동일 루프 진입', 'Any agent enters same loop'), 0.85, { size: 11, align: 'center', color: TEAL })
+    }
+    pen.restore()
+  }
+
+  /* ---- 2. Gmail MCP 카드 ---- */
+  function drawGmail(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.gmail
+    const come = phase(time, 0.5, 1.3)
+    const readP = phase(time, T_MAIL, T_MAIL + 1.2)
+    const draftP = phase(time, T_DRAFT, T_DRAFT + 1.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 10)
+    const hi = lit(time, T_MAIL, T_MAIL + 2.4) + lit(time, T_DRAFT, T_DRAFT + 2.0)
+    if (hi > 0) {
+      pen.fillStyle = rgba(MARK, 0.25 * clamp(hi))
+      pen.beginPath()
+      pen.roundRect(x + 6, y + 6, w - 12, 24, 4)
+      pen.fill()
+    }
+    txt(pen, x + 12, y + 22, 'Gmail MCP', 1, { size: 12, weight: 700, font: MONO, color: BLUE })
+    pill(pen, x + w - (L('읽기, 초안', 'Read/Draft').length > 7 ? 84 : 78), y + 8, L('읽기, 초안', 'Read/Draft'), [232, 240, 248], BLUE, 1, 11)
+
+    // 메일 원문 요약
+    txt(pen, x + 12, y + 48, L('수신: 학과 세미나 초청 (11/12 오후 2시)', 'In: Dept seminar invite (Nov 12, 2 PM)'), 0.5 + 0.5 * readP, { size: 11.5, maxW: w - 24 })
+    txt(pen, x + 12, y + 68, L('요구 서류: 이력서, 초록, 강연료 양식', 'Req: CV, abstract, honoraria form'), readP, { size: 11, color: TEAL, maxW: w - 24 })
+
+    if (draftP > 0) {
+      pen.fillStyle = rgba(CORAL, 0.1 * draftP)
+      pen.beginPath()
+      pen.roundRect(x + 10, y + h - 34, w - 20, 24, 4)
+      pen.fill()
+      txt(pen, x + 18, y + h - 18, L('초안 저장 완료 (발송 잠금 상태)', 'Draft saved (send locked)'), draftP, { size: 11, weight: 600, color: CORAL, maxW: w - 34 })
+    }
+    pen.restore()
+  }
+
+  /* ---- 3. Google Calendar MCP 카드 ---- */
+  function drawCal(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.cal
+    const come = phase(time, 0.7, 1.5)
+    const calP = phase(time, T_CAL, T_CAL + 1.5)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 10)
+    const hi = lit(time, T_CAL, T_CAL + 3.2)
+    if (hi > 0) {
+      pen.fillStyle = rgba(MARK, 0.28 * hi)
+      pen.beginPath()
+      pen.roundRect(x + 6, y + 6, w - 12, 24, 4)
+      pen.fill()
+    }
+    txt(pen, x + 12, y + 22, 'Calendar MCP', 1, { size: 12, weight: 700, font: MONO, color: BLUE })
+    pill(pen, x + w - 76, y + 8, L('조회 전용', 'Read-only'), [232, 240, 248], BLUE, 1, 11)
+
+    // 시간표 막대 (11/12 화)
+    const by = y + 40
+    const bw = w - 24
+    const blocks = [
+      { x0: 0.0, x1: 0.34, lbl: L('학부 강의', 'Lecture'), col: INK, a: 0.16 },
+      { x0: 0.36, x1: 0.56, lbl: L('이동 50분', 'Transit'), col: DEEP, a: 0.28 * calP },
+      { x0: 0.58, x1: 1.0, lbl: L('후보 가능', 'Open slot'), col: SAGE, a: 0.25 * calP },
+    ]
+    blocks.forEach((b) => {
+      const bx = x + 12 + bw * b.x0
+      const bww = bw * (b.x1 - b.x0)
+      pen.fillStyle = rgba(b.col, Math.max(0.06, b.a))
+      pen.beginPath()
+      pen.roundRect(bx, by, bww, 30, 4)
+      pen.fill()
+      txt(pen, bx + bww / 2, by + 19, b.lbl, 0.4 + 0.6 * calP, { size: 11, weight: 600, align: 'center', color: b.col, maxW: bww - 4 })
+    })
+    txt(pen, x + 12, y + h - 16, L('강의 종료 직후 불가 -> 오후 3시 대안 제안', 'Transit clash -> propose 3 PM slot'), calP, { size: 11, weight: 600, color: TEAL, maxW: w - 24 })
+    pen.restore()
+  }
+
+  /* ---- 4. HWPX 지급 서식 + 렌더링 확인 카드 ---- */
+  function drawHwpx(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.hwpx
+    const come = phase(time, 0.9, 1.7)
+    const fillP = phase(time, T_HWPX, T_HWPX + 1.5)
+    const renP = phase(time, T_RENDER, T_RENDER + 1.5)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 10)
+    const hi = lit(time, T_HWPX, T_RENDER + 2.2)
+    if (hi > 0) {
+      pen.fillStyle = rgba(MARK, 0.25 * hi)
+      pen.beginPath()
+      pen.roundRect(x + 6, y + 6, w - 12, 24, 4)
+      pen.fill()
+    }
+    txt(pen, x + 12, y + 22, 'HWPX (kordoc)', 1, { size: 12, weight: 700, font: MONO, color: SAGE })
+    pill(pen, x + w - 82, y + 8, L('사본 작성', 'Fill copy'), [228, 243, 240], SAGE, 1, 11)
+
+    // 원본 보존 + 사본 양식 격자
+    const gx = x + 12
+    const gy = y + 38
+    const gw = w - 24
+    pen.strokeStyle = rgba(INK, 0.22)
+    pen.lineWidth = 0.8
+    pen.strokeRect(gx, gy, gw, 38)
+    pen.beginPath()
+    pen.moveTo(gx + gw * 0.45, gy)
+    pen.lineTo(gx + gw * 0.45, gy + 38)
+    pen.moveTo(gx, gy + 19)
+    pen.lineTo(gx + gw, gy + 19)
+    pen.stroke()
+
+    txt(pen, gx + 6, gy + 14, L('소속, 성명 정본', 'Name (master)'), 0.85, { size: 11, maxW: gw * 0.42 })
+    txt(pen, gx + gw * 0.48, gy + 14, L('계좌, 연락처 채움', 'Account filled'), fillP, { size: 11, color: TEAL, maxW: gw * 0.48 })
+    txt(pen, gx + 6, gy + 33, L('서명란 배치', 'Signature box'), fillP, { size: 11, maxW: gw * 0.42 })
+    txt(pen, gx + gw * 0.48, gy + 33, L('PNG 겹침 0건 ✓', 'PNG overlap 0 ✓'), renP, { size: 11, weight: 700, color: SAGE, maxW: gw * 0.48 })
+
+    txt(pen, x + 12, y + h - 14, L('원본 양식 보존, 사본 렌더링 검증 완료', 'Original kept, copy render verified'), Math.max(fillP * 0.5, renP), { size: 11, color: INK, maxW: w - 24 })
+    pen.restore()
+  }
+
+  /* ---- 5. 승인 관문 & 발송 영수증 ---- */
+  function drawGate(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.gate
+    const come = phase(time, 0.9, 1.7)
+    const waitP = phase(time, T_GATE1, T_GATE1 + 1.2)
+    const okP = phase(time, T_APPROVE, T_APPROVE + 1.4)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 5, 11)
+    txt(pen, x + 12, y + 22, 'rules/approval.md', 1, { size: 11.5, weight: 700, font: MONO, color: CORAL })
+
+    if (P.narrow) {
+      const bw = (w - 30) / 2
+      // 좌: 멈춤 경계
+      pen.fillStyle = rgba(CORAL, 0.1)
+      pen.beginPath()
+      pen.roundRect(x + 12, y + 32, bw, 76, 5)
+      pen.fill()
+      txt(pen, x + 18, y + 50, L('외부 발송과 일정', 'Send & Cal edit'), 1, { size: 11, weight: 700, color: CORAL, maxW: bw - 10 })
+      txt(pen, x + 18, y + 70, L('전문을 사람에게 표시', 'Show full text'), waitP, { size: 11, maxW: bw - 10 })
+      txt(pen, x + 18, y + 92, okP > 0.5 ? L('승인 완료 ✓', 'Approved ✓') : L('명시적 승인 대기', 'Wait approval'), Math.max(waitP, okP), { size: 11, weight: 700, color: okP > 0.5 ? SAGE : CORAL })
+
+      // 우: 민감 자료 차단 + 영수증
+      pen.fillStyle = rgba(SAGE, 0.1)
+      pen.beginPath()
+      pen.roundRect(x + 18 + bw, y + 32, bw, 76, 5)
+      pen.fill()
+      txt(pen, x + 24 + bw, y + 50, L('발송 및 영수증 확인', 'Send receipt'), okP, { size: 11, weight: 700, color: SAGE, maxW: bw - 10 })
+      txt(pen, x + 24 + bw, y + 70, L('보낸편지함 재조회', 'Verify Sent box'), okP, { size: 11, maxW: bw - 10 })
+      txt(pen, x + 24 + bw, y + 92, L('심사와 학생 격리', 'Isolate private'), 1, { size: 11, color: PURPLE, maxW: bw - 10 })
+    } else {
+      // 상단: 자동 허용 구역
+      pen.fillStyle = rgba(SAGE, 0.1)
+      pen.beginPath()
+      pen.roundRect(x + 12, y + 36, w - 24, 82, 5)
+      pen.fill()
+      txt(pen, x + 20, y + 56, L('자동 수행 (되돌릴 수 있음)', 'Auto (reversible)'), 1, { size: 11.5, weight: 700, color: SAGE })
+      txt(pen, x + 20, y + 76, L('- 메일, 일정 조회와 비교', '- Mail/Cal read & check'), 0.9, { size: 11 })
+      txt(pen, x + 20, y + 96, L('- 초안과 HWPX 사본 작성', '- Draft & HWPX copy'), 0.9, { size: 11 })
+
+      // 중단: 멈춤 관문
+      const gy = y + 132
+      const gateCol = okP > 0.5 ? SAGE : CORAL
+      pen.fillStyle = rgba(gateCol, 0.1)
+      pen.beginPath()
+      pen.roundRect(x + 12, gy, w - 24, 140, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(gateCol, 0.45)
+      pen.lineWidth = 1.4
+      pen.stroke()
+
+      txt(pen, x + 20, gy + 22, L('멈춤 관문 (외부 영향)', 'Stop gate (external)'), 1, { size: 11.5, weight: 700, color: gateCol })
+      txt(pen, x + 20, gy + 44, L('받는 사람, 제목, 본문 전문', 'To / Subject / Body'), waitP, { size: 11 })
+      txt(pen, x + 20, gy + 64, L('첨부 HWPX 렌더 PNG', 'HWPX render PNG'), Math.max(waitP * 0.4, phase(time, T_RENDER, T_RENDER + 1)), { size: 11 })
+
+      // 승인 상태 배지
+      const hi = lit(time, T_APPROVE, T_APPROVE + 2.5)
+      if (hi > 0) {
+        pen.fillStyle = rgba(MARK, 0.55 * hi)
+        pen.beginPath()
+        pen.roundRect(x + 20, gy + 82, w - 40, 42, 6)
+        pen.fill()
+      }
+      if (okP > 0.4) {
+        pill(pen, x + 24, gy + 90, L('연구책임자 승인 ✓', 'PI approved ✓'), SAGE, [255, 255, 255], okP, 11.5)
+      } else {
+        pill(pen, x + 24, gy + 90, L('사람 승인 대기 중', 'Waiting approval'), CORAL, [255, 255, 255], Math.max(0.35, waitP), 11.5)
+      }
+
+      // 하단: 발송 영수증 & 민감 자료 격리
+      const ry = y + 286
+      pen.fillStyle = rgba(BLUE, 0.08)
+      pen.beginPath()
+      pen.roundRect(x + 12, ry, w - 24, 68, 5)
+      pen.fill()
+      txt(pen, x + 20, ry + 22, L('발송 후 보낸편지함 확인', 'Verify Sent receipt'), okP, { size: 11.5, weight: 700, color: BLUE })
+      txt(pen, x + 20, ry + 44, L('행사 기록에 시각과 링크 적음', 'Log time & link'), okP, { size: 11, color: INK })
+
+      const py = y + 366
+      pen.fillStyle = rgba(PURPLE, 0.09)
+      pen.beginPath()
+      pen.roundRect(x + 12, py, w - 24, 56, 5)
+      pen.fill()
+      txt(pen, x + 20, py + 21, L('민감 업무 격리 원칙', 'Private isolation'), 1, { size: 11.5, weight: 700, color: PURPLE })
+      txt(pen, x + 20, py + 41, L('심사와 학생 평가는 격리', 'Reviews & grades local'), 0.9, { size: 11 })
+    }
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawHub(pen, time, view)
+    drawGmail(pen, time, view)
+    drawCal(pen, time, view)
+    drawHwpx(pen, time, view)
+    drawGate(pen, time, view)
+
+    if (!P.narrow) {
+      // 연결 화살표
+      const a1 = phase(time, T_MAIL - 0.3, T_MAIL + 0.5)
+      const a2 = phase(time, T_CAL - 0.3, T_CAL + 0.5)
+      const a3 = phase(time, T_HWPX - 0.3, T_HWPX + 0.5)
+      const a4 = phase(time, T_GATE1 - 0.3, T_GATE1 + 0.5)
+      const a5 = phase(time, T_RENDER, T_RENDER + 0.8)
+      arrow(pen, P.hub.x + P.hub.w, P.gmail.y + 68, P.gmail.x - 2, P.gmail.y + 68, BLUE, a1)
+      arrow(pen, P.hub.x + P.hub.w, P.cal.y + 68, P.cal.x - 2, P.cal.y + 68, BLUE, a2)
+      arrow(pen, P.hub.x + P.hub.w, P.hwpx.y + 68, P.hwpx.x - 2, P.hwpx.y + 68, SAGE, a3)
+      arrow(pen, P.gmail.x + P.gmail.w, P.gmail.y + 100, P.gate.x - 2, P.gate.y + 185, CORAL, a4, [4, 3])
+      arrow(pen, P.hwpx.x + P.hwpx.w, P.hwpx.y + 68, P.gate.x - 2, P.gate.y + 215, CORAL, a5, [4, 3])
+    }
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 726] : [722, 478]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_CAL) return L('초청 메일이 도착하면 에이전트가 ~/myagents의 행사 워크스페이스와 루프를 읽어 Gmail 원문 조건을 추출한다.', 'When an invite arrives, the agent reads ~/myagents rules and extracts terms via Gmail MCP.')
+      if (time < T_DRAFT) return L('Calendar MCP로 해당 주의 강의와 왕복 이동 시간을 함께 대조해 충돌 없는 후보 시각을 가려낸다.', 'Calendar MCP checks lectures plus transit time to find a genuinely open slot.')
+      if (time < T_HWPX) return L('3단계 수락 회신 초안을 저장한 뒤 외부 발송 관문에서 멈추고 4단계 발표 자료를 행사 폴더에 정리한다.', 'Step 3 saves the reply draft at the send gate, and Step 4 prepares the slides in the event folder.')
+      if (time < T_RENDER) return L('발표 뒤 5단계 지급 서식 정산에서는 원본 HWPX를 보존한 채 사본에 본인 정본 정보를 채운다.', 'In Step 5 after the talk, kordoc fills an HWPX copy from master records while keeping the original intact.')
+      if (time < T_APPROVE) return L('사본을 PNG로 렌더링해 서명과 칸 겹침이 없음을 확인한 뒤 다시 발송 승인 관문에서 멈춘다.', 'A rendered PNG verifies zero text overlap before stopping again at the send gate.')
+      return L('연구책임자가 승인하면 발송 뒤 영수증을 확인해 마감하며 심사와 학생 기록은 로컬에 격리한다.', 'After approval, the agent sends and verifies the Sent receipt while keeping private records local.')
+    },
+    alt: ({ L }) =>
+      L(
+        '단일 규칙 저장소 ~/myagents의 워크스페이스와 루프가 Gmail MCP 조회, Calendar MCP 이동 시간 대조, HWPX 지급 서식 사본 채우기와 렌더링 확인을 자동 수행하고 외부 메일 발송과 일정 변경 관문에서 멈추어 연구책임자 승인 뒤 영수증을 확인하는 과정.',
+        'The ~/myagents workspace and loop orchestrate Gmail MCP, Calendar MCP transit checks, and HWPX copy rendering while stopping at the human approval gate before sending.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

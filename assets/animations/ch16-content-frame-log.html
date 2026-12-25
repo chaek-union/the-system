@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>내용, 틀, 기록의 분리와 슬라이드 재생성</title>
+<title>발표 설계안의 내용, 틀, 기록 분리와 수정 의견 반영 순서</title>
 </head>
 <body>
-<noscript><img src="ch16-content-frame-log.png" alt="발표 설계안의 내용, 틀, 기록 세 장과 내용만 슬라이드로 출력되고 수정 의견이 내용을 거쳐 슬라이드를 재생성하는 과정" style="width:100%"></noscript>
+<noscript><img src="ch16-content-frame-log.png" alt="발표 설계안의 내용, 틀, 기록 분리와 수정 의견 반영 순서" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
@@ -508,7 +508,7 @@
     pen.restore()
   }
 
-  /* ---- 흐름선과 차단선 ---- */
+  /* ---- 연결선과 차단선 ---- */
 
   function drawFlowLinks(pen, time) {
     const { sContent, sFrame, sLog, review, slide, blocked } = P
@@ -604,7 +604,7 @@
       if (time < T_BLOCK) return L('슬라이드 S1의 제목과 주석은 오직 내용 표의 C1, C2 문장에서만 흘러나온다.', 'The title and footnote of slide S1 flow solely from sentences C1 and C2 in Content.')
       if (time < T_COMMENT) return L('틀의 구획 이름 "가설 소개"와 기록의 답변 "단정하지 않습니다"는 화면 밖으로 차단한다.', 'Frame labels like "Hypothesis intro" and Log replies stay strictly off the slide.')
       if (time < T_EDIT_C) return L('발표 뒤 수정 의견이 들어오면 발표 파일을 바로 손대지 않고 설계안의 내용 표로 돌아간다.', 'When a review comment arrives, the edit routes back to Content instead of patching the slide directly.')
-      if (time < T_REGEN) return L('내용 표의 C2에 제외한 쌍 B07을 먼저 반영하고, 고친 경위는 기록(커밋)에 적는다.', 'Sentence C2 in Content is updated with pair B07 first, while the reason is logged in the commit.')
+      if (time < T_REGEN) return L('내용 표의 C2에 제외한 쌍 B07을 먼저 반영하고 고친 경위는 기록(커밋)에 적는다.', 'Sentence C2 in Content is updated with pair B07 first, while the reason is logged in the commit.')
       return L('갱신된 내용에서 슬라이드 S1을 다시 만들면 B07이 깔끔하게 반영되고 불필요한 말은 끼어들지 않는다.', 'Regenerating S1 from the updated Content inserts B07 cleanly while keeping Frame and Log off-screen.')
     },
     alt: ({ L }) =>
