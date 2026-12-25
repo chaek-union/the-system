@@ -1,0 +1,10 @@
+{
+  "id": "<루프 파일의 이름>",
+  "document": "first-loop.md",
+  "starts_when": "<루프 문서의 시작하는 사건과 같은 문장>",
+  "steps": [
+    {"name": "<단계 이름>", "approval": "없음"},
+    {"name": "<단계 이름>", "approval": "발송 승인"}
+  ],
+  "done_when": "<루프 문서의 끝난 상태와 같은 문장>"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "<short name without the status>",
+  "title": "<title of the grant>",
+  "aliases": ["<name the lab uses>"],
+  "status": "planning",
+  "status_basis": null,
+  "review_result": null,
+  "period": {"start": null, "end": null},
+  "deadlines": [
+    {"name": "<what is due>", "date": null,
+     "basis": "<document and page>", "submitted": null}
+  ],
+  "files": "<location of this grant in the shared folder>"
+}

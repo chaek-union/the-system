@@ -1,0 +1,10 @@
+{
+  "id": "<name of the loop file>",
+  "document": "first-loop.md",
+  "starts_when": "<the same sentence as Starts when in the loop document>",
+  "steps": [
+    {"name": "<step name>", "approval": "none"},
+    {"name": "<step name>", "approval": "approval to send"}
+  ],
+  "done_when": "<the same sentence as Done when in the loop document>"
+}

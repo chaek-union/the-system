@@ -1,0 +1,14 @@
+{
+  "id": "<상태를 넣지 않은 짧은 이름>",
+  "title": "<과제 이름>",
+  "aliases": ["<연구실에서 부르는 이름>"],
+  "status": "기획 중",
+  "status_basis": null,
+  "review_result": null,
+  "period": {"start": null, "end": null},
+  "deadlines": [
+    {"name": "<낼 것>", "date": null,
+     "basis": "<문서와 쪽>", "submitted": null}
+  ],
+  "files": "<공유 폴더에서 이 과제의 위치>"
+}
