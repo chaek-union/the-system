@@ -6,8 +6,8 @@
 ## 1부. 파일로 적은 약속
 
 * [1장. 개인화 에이전트 시대와 연구실의 하네스](chapters/chapter1.md)
-* [2장. Git과 GitHub 위에 세우는 연구실 규칙 저장소](chapters/chapter2.md)
-* [3장. 첫날에 세우는 최소 하네스](chapters/chapter3.md)
+* [2장. Git과 에이전트](chapters/chapter2.md)
+* [3장. 첫날에 만들어보는 최소 하네스](chapters/chapter3.md)
 * [4장. 낱말 열 개의 온톨로지](chapters/chapter4.md)
 * [5장. 에이전트가 멈출 곳](chapters/chapter5.md)
 * [6장. 원자료 확인과 작업 기록](chapters/chapter6.md)
