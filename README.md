@@ -4,6 +4,8 @@
 
 *마지막 수정: 2026년 12월 25일*
 
+![The System 표지](assets/the-system-cover.png)
+
 ---
 
 ## 책 소개
