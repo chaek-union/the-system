@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>규칙의 세 층, 충돌 우선순위와 PR 해결</title>
+<title>규칙의 세 범위, 충돌 우선순위와 PR 해결</title>
 </head>
 <body>
-<noscript><img src="ch20-three-layer-precedence.png" alt="규칙의 세 층, 충돌 우선순위와 PR 해결" style="width:100%"></noscript>
+<noscript><img src="ch20-three-layer-precedence.png" alt="규칙의 세 범위, 충돌 우선순위와 PR 해결" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
- * 20장. 규칙을 나누는 세 층 — 세 폴더 우선순위와 PR 해결.
+ * 20장. 규칙을 나누는 세 범위 - 세 폴더 우선순위와 PR 해결.
  *
  * ~/lab-rules(연구실 규칙), ~/my-rules(개인 규칙), ~/research/microglia-lps(작업의 사실)
  * 세 폴더가 나란히 놓인다. 개인 규칙(Desktop/today)과 연구실 규칙(Shared/results)이 충돌하면
  * 에이전트는 연구실 규칙대로 저장하고 두 문장의 위치를 사람에게 알린다.
  * 학생은 개인 충돌 줄을 정리하고 ~/lab-rules에 PR을 보내 함께 쓰도록 해결하며,
- * 승인과 자료 규정은 어느 층에서도 느슨하게 바꾸지 못한다.
+ * 승인과 자료 규정은 어느 범위에서도 느슨하게 바꾸지 못한다.
  */
 (() => {
   const { clamp, mix, phase } = motion
@@ -207,7 +207,7 @@
       pen.globalAlpha = c1
       const pad = 10
       const iw = fLab.w - pad * 2
-      txt(pen, fLab.x + pad, fLab.y + 19, L('1층: 연구실 규칙 (공통 우선)', 'Layer 1: Lab rules (priority)'), 0.95, { size: 11, weight: 600, color: TEAL, maxW: iw })
+      txt(pen, fLab.x + pad, fLab.y + 19, L('범위 1: 연구실 규칙 (공통 우선)', 'Scope 1: Lab rules (priority)'), 0.95, { size: 11, weight: 600, color: TEAL, maxW: iw })
 
       // 결과 저장 규칙 줄
       const r1Y = fLab.y + (P.narrow ? 26 : 32)
@@ -244,7 +244,7 @@
         txt(pen, fLab.x + pad + 21, r2Y + 16, L('승인과 자료 규정 완화 불가', 'Approval/data rules locked'), 1, { size: 11, weight: 600, color: CORAL, maxW: iw - 26 })
       } else {
         txt(pen, fLab.x + pad + 22, r2Y + 16, L('승인과 원자료 규정', 'Approval & raw data'), 1, { size: 11, weight: 600, color: CORAL })
-        txt(pen, fLab.x + pad + 22, r2Y + 33, L('어느 층에서도 완화 불가', 'Never loosened in any layer'), 0.88, { size: 11, maxW: iw - 28 })
+        txt(pen, fLab.x + pad + 22, r2Y + 33, L('어느 범위에서도 완화 불가', 'Never loosened in any scope'), 0.88, { size: 11, maxW: iw - 28 })
       }
 
       if (!P.narrow) {
@@ -260,7 +260,7 @@
       pen.globalAlpha = c2
       const pad = 10
       const iw = fMy.w - pad * 2
-      txt(pen, fMy.x + pad, fMy.y + 19, L('2층: 개인 규칙 (본인 습관, 환경)', 'Layer 2: Personal rules'), 0.95, { size: 11, weight: 600, color: BLUE, maxW: iw })
+      txt(pen, fMy.x + pad, fMy.y + 19, L('범위 2: 개인 규칙 (본인 습관, 환경)', 'Scope 2: Personal rules'), 0.95, { size: 11, weight: 600, color: BLUE, maxW: iw })
 
       // 충돌하는 개인 습관 줄
       const r1Y = fMy.y + (P.narrow ? 26 : 32)
@@ -333,7 +333,7 @@
       pen.globalAlpha = c3
       const pad = 10
       const iw = fWork.w - pad * 2
-      txt(pen, fWork.x + pad, fWork.y + 19, L('3층: 작업의 사실 (이 연구만)', 'Layer 3: Study facts'), 0.95, { size: 11, weight: 600, color: PURPLE, maxW: iw })
+      txt(pen, fWork.x + pad, fWork.y + 19, L('범위 3: 작업의 사실 (이 연구만)', 'Scope 3: Study facts'), 0.95, { size: 11, weight: 600, color: PURPLE, maxW: iw })
 
       const r1Y = fWork.y + (P.narrow ? 26 : 32)
       const r1H = P.narrow ? 36 : 44
@@ -520,7 +520,7 @@
       pen.stroke()
       lockIcon(pen, x + 16, ly + (lh - 12) / 2, CORAL, 1)
       if (P.narrow) {
-        txt(pen, x + 31, ly + lh / 2 + 4, L('승인과 자료 규정은 어느 층에서도 완화 불가', 'Approval & data rules never loosened'), 1, { size: 11, weight: 600, color: CORAL, maxW: w - 44 })
+        txt(pen, x + 31, ly + lh / 2 + 4, L('승인과 자료 규정은 어느 범위에서도 완화 불가', 'Approval & data rules never loosened'), 1, { size: 11, weight: 600, color: CORAL, maxW: w - 44 })
       } else {
         txt(pen, x + 32, ly + 22, L('예외 없는 불변 경계', 'Non-negotiable floor'), 1, { size: 11, weight: 600, color: CORAL })
         txt(pen, x + 32, ly + 40, L('승인과 자료 규정 완화 불가', 'Approval/data rules locked'), 0.92, { size: 11, maxW: w - 46 })
@@ -648,7 +648,7 @@
       if (time < APPLY_AT) return L('연구실 규칙의 Shared/results와 개인 규칙의 Desktop/today가 서로 충돌한다.', 'The lab rule Shared/results conflicts with the personal habit Desktop/today.')
       if (time < FLAG_AT) return L('두 규칙이 부딪치면 에이전트는 연구실 규칙을 먼저 따라 Shared/results에 저장한다.', 'On conflict, the agent follows the lab rule first and writes to Shared/results.')
       if (time < LOCK_AT) return L('저장한 뒤 에이전트는 적용한 문장과 충돌한 문장의 위치를 나란히 사람에게 알린다.', 'After saving, the agent reports both the applied line and the conflicting line to the user.')
-      if (time < PR_AT) return L('작업의 사실이 연구별 값은 앞서더라도 승인과 자료 규정만은 어느 층에서도 느슨하게 바꾸지 못한다.', 'Study facts set project thresholds, yet approval and raw-data rules can never be loosened in any layer.')
+      if (time < PR_AT) return L('작업의 사실이 연구별 값은 앞서더라도 승인과 자료 규정만은 어느 범위에서도 느슨하게 바꾸지 못한다.', 'Study facts set project thresholds, yet approval and raw-data rules can never be loosened in any scope.')
       if (time < MERGE_AT) return L('알림을 본 학생은 개인 충돌 줄을 지우고 겪은 일, 바꾼 것, 시험, 제외한 항목을 채워 ~/lab-rules에 PR을 보낸다.', 'The student removes the conflicting local line and submits a four-field PR to ~/lab-rules.')
       return L('박사후연구원이 PR을 병합하면서 날짜별 하위 폴더 규칙이 연구실 규칙에 들어가고 승인과 자료 규정은 그대로 유지된다.', 'After postdoc review merges the PR, the date-subfolder rule enters ~/lab-rules while approval and data rules stay locked.')
     },

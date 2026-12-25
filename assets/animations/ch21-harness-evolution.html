@@ -10,13 +10,13 @@
 <script src="player.js"></script>
 <script>
 /*
- * 21장. 석 달의 소고와 깎아 내기 (~/myagents 3개월 실측 진화, 2026-10~12, 3,348커밋).
+ * 21장. 석 달의 소고와 규칙 다듬기 (~/myagents 3개월 실측 변화, 2026-10~12, 3,348커밋).
  *
  * 10월 초 도구별 폴더 동기화(rules 0편)에서 출발해 10월 중하순 rules/ 신설과
  * ~/myagents 개명 및 11개 워크스페이스 분리, 11월 자동 메모리 450개 정리 후
  * 비활성화와 14개 영역 확장, 다섯 도구(Claude, Codex, Gemini CLI, Antigravity,
  * Kiro) global/ 단일 진입, 12월 초 도구와 Git 훅 전면 폐기를 거쳐 41편의 규칙과
- * 91개의 루프로 정련되는 과정을 실제 수치로 보여 준다.
+ * 91개의 루프로 다듬어지는 과정을 실제 수치로 보여 준다.
  */
 (() => {
   const { clamp, mix, phase } = motion
@@ -129,7 +129,7 @@
       { m: '10월 초', men: 'Early Oct', c: 'rules 0', desc: L('도구별 폴더 동기화, 개별 지침 추가', 'Tool sync, ad-hoc notes'), t: T_OCT1, col: BLUE },
       { m: '10월 중하', men: 'Mid-Late Oct', c: 'Oct 840', desc: L('rules/ 신설, ~/myagents 개명, 11개 영역', 'rules/ router, ~/myagents, 11 ws'), t: T_OCT2, col: TEAL },
       { m: '11월', men: 'Nov', c: '1,800', desc: L('메모리 450개 OFF, global/ 통합, 14영역', '450 mem OFF, global/, 14 ws'), t: T_NOV_MEM, col: CORAL },
-      { m: '12월', men: 'Dec', c: '708', desc: L('도구와 Git 훅 폐기, 91개 루프 정련', 'Drop all hooks, refine 91 loops'), t: T_DEC_HOOK, col: SAGE },
+      { m: '12월', men: 'Dec', c: '708', desc: L('도구와 Git 훅 폐기, 91개 루프 다듬기', 'Drop all hooks, refine 91 loops'), t: T_DEC_HOOK, col: SAGE },
     ]
 
     const pad = 10
@@ -234,7 +234,7 @@
     pen.restore()
   }
 
-  /* ---- 3. 실측 규칙 수(41편 동결) vs 루프 수(91개 정련) 차트 ---- */
+  /* ---- 3. 실측 규칙 수(41편 유지) vs 루프 수(91개 확장) 차트 ---- */
   function drawChart(pen, time, view) {
     const { L } = view
     const { x, y, w, h } = P.chart
@@ -244,7 +244,7 @@
     pen.globalAlpha = come
     card(pen, x, y, w, h, 5, 11)
 
-    txt(pen, x + 14, y + 21, L('석 달 실측 궤적: 규칙은 41편에서 멈추고 루프는 91개로 정련', '3-month trajectory: rules plateau at 41, loops refine to 91'), 1, { size: 11.5, weight: 700, maxW: w - 28 })
+    txt(pen, x + 14, y + 21, L('석 달 실측 변화: 규칙은 41편에서 멈추고 루프는 91개로 확장', '3-month record: rules plateau at 41, loops grow to 91'), 1, { size: 11.5, weight: 700, maxW: w - 28 })
 
     const padL = 38
     const padR = P.narrow ? 72 : 108
@@ -377,7 +377,7 @@
       if (time < T_NOV_UNI) return L('11월 초 자동 메모리 450개를 정본 문서로 옮기고 도구 내장 메모리를 모두 끄며 업무 영역을 14개로 확장한다.', 'In November, 450 built-in memories are moved to Git docs, auto-memory is turned off, and workspaces grow to 14.')
       if (time < T_DEC_HOOK) return L('Claude, Codex, Gemini CLI, Antigravity, Kiro가 모두 ~/myagents/global/ 단일 진입 파일로 들어오게 연결한다.', 'Claude, Codex, Gemini CLI, Antigravity, and Kiro all symlink into ~/myagents/global/ to read the same rules.')
       if (time < T_FINAL) return L('12월 초 한 달간 시험한 세션, 도구, Git 훅을 전면 폐기하고 일반 텍스트 규칙과 직접 실행 검사로 단순화한다.', 'In early December, tool and Git hooks are removed in favor of plain Markdown rules and runnable scripts.')
-      return L('석 달 동안 3,348번의 커밋으로 깎아 낸 결과 규칙 파일은 41편에서 안정되고 반복 업무 루프는 91개로 정교해졌다.', 'After 3,348 commits over three months, rules stay flat at 41 while repeatable loops refine to 91.')
+      return L('석 달 동안 3,348번의 커밋으로 다듬은 결과 규칙 파일은 41편에서 안정되고 반복 업무 루프는 91개로 늘어났다.', 'After 3,348 commits over three months, rules stay flat at 41 while repeatable loops grow to 91.')
     },
     alt: ({ L }) =>
       L(

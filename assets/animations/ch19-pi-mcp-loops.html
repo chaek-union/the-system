@@ -15,7 +15,7 @@
  * 초청 강연 메일이 도착하면 에이전트는 단일 규칙 저장소(~/myagents)에서
  * 행사 워크스페이스와 5단계 루프를 읽고 Gmail MCP 조회, Calendar MCP 강의 및
  * 왕복 이동 시간 대조, HWPX 지급 서식 사본 작성과 렌더링 확인을 자동 수행한다.
- * 외부 메일 발송과 일정 변경 앞에서는 승인 관문에서 멈추어 사람의 명시적 승인을
+ * 외부 메일 발송과 일정 변경 앞에서는 승인 단계에서 멈추어 사람의 직접 승인을
  * 받은 뒤에만 발송 영수증을 기록한다.
  */
 (() => {
@@ -215,7 +215,7 @@
         txt(pen, rx + 7, ry + 15, `${st.n}.`, active ? 1 : 0.5, { size: 11, weight: 700, color: active ? st.c : INK })
         txt(pen, rx + 21, ry + 15, st.k.replace(/^\d+\.\s*/, ''), active ? 1 : 0.55, { size: 11, weight: active ? 600 : 400, maxW: colW - 26 })
         if (active) {
-          txt(pen, rx + 21, ry + 29, i === 2 || i === 4 ? L('관문 멈춤', 'Gate stop') : L('자동 실행', 'Auto'), 0.85, { size: 11, color: i === 2 || i === 4 ? CORAL : SAGE })
+          txt(pen, rx + 21, ry + 29, i === 2 || i === 4 ? L('승인 멈춤', 'Gate stop') : L('자동 실행', 'Auto'), 0.85, { size: 11, color: i === 2 || i === 4 ? CORAL : SAGE })
         }
       })
       robot(pen, x + w - 42, y + h - 32, 0.56, time, lit(time, 1.0, 26.0), 1)
@@ -364,7 +364,7 @@
     pen.restore()
   }
 
-  /* ---- 5. 승인 관문 & 발송 영수증 ---- */
+  /* ---- 5. 승인 단계 & 발송 영수증 ---- */
   function drawGate(pen, time, view) {
     const { L } = view
     const { x, y, w, h } = P.gate
@@ -406,7 +406,7 @@
       txt(pen, x + 20, y + 76, L('- 메일, 일정 조회와 비교', '- Mail/Cal read & check'), 0.9, { size: 11 })
       txt(pen, x + 20, y + 96, L('- 초안과 HWPX 사본 작성', '- Draft & HWPX copy'), 0.9, { size: 11 })
 
-      // 중단: 멈춤 관문
+      // 중단: 멈춤 단계
       const gy = y + 132
       const gateCol = okP > 0.5 ? SAGE : CORAL
       pen.fillStyle = rgba(gateCol, 0.1)
@@ -417,7 +417,7 @@
       pen.lineWidth = 1.4
       pen.stroke()
 
-      txt(pen, x + 20, gy + 22, L('멈춤 관문 (외부 영향)', 'Stop gate (external)'), 1, { size: 11.5, weight: 700, color: gateCol })
+      txt(pen, x + 20, gy + 22, L('승인 멈춤 (외부 영향)', 'Stop gate (external)'), 1, { size: 11.5, weight: 700, color: gateCol })
       txt(pen, x + 20, gy + 44, L('받는 사람, 제목, 본문 전문', 'To / Subject / Body'), waitP, { size: 11 })
       txt(pen, x + 20, gy + 64, L('첨부 HWPX 렌더 PNG', 'HWPX render PNG'), Math.max(waitP * 0.4, phase(time, T_RENDER, T_RENDER + 1)), { size: 11 })
 
@@ -491,14 +491,14 @@
     caption(time, { L }) {
       if (time < T_CAL) return L('초청 메일이 도착하면 에이전트가 ~/myagents의 행사 워크스페이스와 루프를 읽어 Gmail 원문 조건을 추출한다.', 'When an invite arrives, the agent reads ~/myagents rules and extracts terms via Gmail MCP.')
       if (time < T_DRAFT) return L('Calendar MCP로 해당 주의 강의와 왕복 이동 시간을 함께 대조해 충돌 없는 후보 시각을 가려낸다.', 'Calendar MCP checks lectures plus transit time to find a genuinely open slot.')
-      if (time < T_HWPX) return L('3단계 수락 회신 초안을 저장한 뒤 외부 발송 관문에서 멈추고 4단계 발표 자료를 행사 폴더에 정리한다.', 'Step 3 saves the reply draft at the send gate, and Step 4 prepares the slides in the event folder.')
+      if (time < T_HWPX) return L('3단계 수락 회신 초안을 저장한 뒤 외부 발송 승인 앞에서 멈추고 4단계 발표 자료를 행사 폴더에 정리한다.', 'Step 3 saves the reply draft at the send gate, and Step 4 prepares the slides in the event folder.')
       if (time < T_RENDER) return L('발표 뒤 5단계 지급 서식 정산에서는 원본 HWPX를 보존한 채 사본에 본인 정본 정보를 채운다.', 'In Step 5 after the talk, kordoc fills an HWPX copy from master records while keeping the original intact.')
-      if (time < T_APPROVE) return L('사본을 PNG로 렌더링해 서명과 칸 겹침이 없음을 확인한 뒤 다시 발송 승인 관문에서 멈춘다.', 'A rendered PNG verifies zero text overlap before stopping again at the send gate.')
+      if (time < T_APPROVE) return L('사본을 PNG로 렌더링해 서명과 칸 겹침이 없음을 확인한 뒤 다시 발송 승인 앞에서 멈춘다.', 'A rendered PNG verifies zero text overlap before stopping again at the send gate.')
       return L('연구책임자가 승인하면 발송 뒤 영수증을 확인해 마감하며 심사와 학생 기록은 로컬에 격리한다.', 'After approval, the agent sends and verifies the Sent receipt while keeping private records local.')
     },
     alt: ({ L }) =>
       L(
-        '단일 규칙 저장소 ~/myagents의 워크스페이스와 루프가 Gmail MCP 조회, Calendar MCP 이동 시간 대조, HWPX 지급 서식 사본 채우기와 렌더링 확인을 자동 수행하고 외부 메일 발송과 일정 변경 관문에서 멈추어 연구책임자 승인 뒤 영수증을 확인하는 과정.',
+        '단일 규칙 저장소 ~/myagents의 워크스페이스와 루프가 Gmail MCP 조회, Calendar MCP 이동 시간 대조, HWPX 지급 서식 사본 채우기와 렌더링 확인을 자동 수행하고 외부 메일 발송과 일정 변경 앞에서 멈추어 연구책임자 승인 뒤 영수증을 확인하는 과정.',
         'The ~/myagents workspace and loop orchestrate Gmail MCP, Calendar MCP transit checks, and HWPX copy rendering while stopping at the human approval gate before sending.'
       ),
   })

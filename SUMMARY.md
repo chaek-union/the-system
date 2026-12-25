@@ -36,7 +36,7 @@
 
 ## 5부. 연구실이 함께 쓰는 체계
 
-* [20장. 규칙을 나누는 세 층](chapters/chapter20.md)
-* [21장. 석 달의 소고와 깎아 내기](chapters/chapter21.md)
+* [20장. 규칙을 나누는 세 범위](chapters/chapter20.md)
+* [21장. 석 달의 소고와 규칙 다듬기](chapters/chapter21.md)
 * [22장. 도입하는 순서와 유지하는 시간](chapters/chapter22.md)
 * [에필로그. 같이 쓰는 설계도 한 쪽](chapters/closing.md)
