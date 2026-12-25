@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>연구과제 폴더의 근거표 공유와 자동 점검</title>
+</head>
+<body>
+<noscript><img src="ch15-grant-evidence-link.png" alt="과제 폴더의 grant.json, call.md, evidence.md와 보고서와 평가 발표의 공유 연결 및 check_grants.py의 마감과 빈 근거 경고" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 15장. 약속과 근거를 잇는 연구과제 위키.
+ *
+ * 과제 폴더(grants/neuroimmune-lps/)에 grant.json(상태·마감), call.md(요구 사항 표),
+ * evidence.md(목표별 근거표)를 모아 둔다. 연차 보고서와 평가 발표는 모두 evidence.md의
+ * 같은 목표 행을 끌어다 쓴다. 마지막에 check_grants.py가 지난 마감(2026-11-27)과
+ * 근거 없는 목표(1.5 근거 없음)를 찾아 알린다.
+ */
+(() => {
+  const { mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (t, a, b) => phase(t, a, a + 0.35) * (1 - phase(t, b, b + 0.55))
+
+  // 시각(초)
+  const T_FOLDER = 0.2
+  const T_EVID = 4.6
+  const T_REPORT = 9.8     // 연차 보고서로 목표 행 연결
+  const T_TALK = 14.8      // 평가 발표로 같은 목표 행 연결
+  const T_CHECK = 19.6     // check_grants.py 실행
+  const T_FLAG1 = 21.8     // 2026-11-27 마감 경과 경고
+  const T_FLAG2 = 24.4     // 1.5 근거 없음 경고
+  const END = 30.0
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 696 : 482
+
+    const folder = narrow
+      ? { x: 14, y: 24, w: 324, h: 356 }
+      : { x: 22, y: 28, w: 442, h: 326 }
+
+    const gjson = narrow
+      ? { x: 22, y: 46, w: 158, h: 120 }
+      : { x: 32, y: 50, w: 216, h: 114 }
+
+    const call = narrow
+      ? { x: 188, y: 46, w: 142, h: 120 }
+      : { x: 258, y: 50, w: 196, h: 114 }
+
+    const evid = narrow
+      ? { x: 22, y: 182, w: 308, h: 188 }
+      : { x: 32, y: 180, w: 422, h: 164 }
+
+    const report = narrow
+      ? { x: 14, y: 400, w: 152, h: 150 }
+      : { x: 494, y: 28, w: 214, h: 156 }
+
+    const talk = narrow
+      ? { x: 184, y: 400, w: 154, h: 150 }
+      : { x: 494, y: 198, w: 214, h: 156 }
+
+    const term = narrow
+      ? { x: 14, y: 570, w: 324, h: 114 }
+      : { x: 22, y: 372, w: 686, h: 98 }
+
+    P = { W, H, narrow, folder, gjson, call, evid, report, talk, term, font: view.font }
+  }
+
+  function txt(pen, x, y, str, a, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (a <= 0 || !str) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, a)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.16)'
+    pen.lineWidth = 0.85
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function filename(pen, str, x, y, a) {
+    if (a <= 0) return
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 11.5px ${MONO}`
+    pen.textAlign = 'left'
+    const dot = str.lastIndexOf('.')
+    if (dot < 0) {
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(str, x, y)
+    } else {
+      const stem = str.slice(0, dot)
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(stem, x, y)
+      pen.fillStyle = rgba(TEAL, 1)
+      pen.fillText(str.slice(dot), x + pen.measureText(stem).width, y)
+    }
+    pen.restore()
+  }
+
+  function badge(pen, x, y, label, col, a, { h = 18, px = 6, size = 11, filled = true } = {}) {
+    if (a <= 0) return 0
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(label).width + px * 2
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fillStyle = filled ? rgba(col, 1) : rgba(col, 0.14)
+    pen.fill()
+    pen.fillStyle = filled ? '#fff' : rgba(col, 1)
+    pen.textAlign = 'center'
+    pen.fillText(label, x + w / 2, y + h * 0.72)
+    pen.restore()
+    return w
+  }
+
+  function way(a, b, bend, t) {
+    const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend]
+    return [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i])
+  }
+
+  function curve(pen, a, b, bend, grown, color, width = 1.5, dash = []) {
+    if (grown <= 0) return
+    pen.save()
+    pen.strokeStyle = color
+    pen.lineWidth = width
+    pen.setLineDash(dash)
+    pen.beginPath()
+    for (let i = 0; i <= 24; i++) pen[i ? 'lineTo' : 'moveTo'](...way(a, b, bend, (grown * i) / 24))
+    pen.stroke()
+    pen.restore()
+  }
+
+  function spark(pen, a, b, bend, t, col = DEEP) {
+    if (t <= 0 || t >= 1) return
+    const e = phase(t, 0, 1)
+    for (let i = 0; i < 6; i++) {
+      const at = e - 0.04 * i
+      if (at < 0) break
+      const [x, y] = way(a, b, bend, at)
+      pen.fillStyle = rgba(col, 0.9 - 0.14 * i)
+      pen.beginPath()
+      pen.arc(x, y, 3.6 - 0.4 * i, 0, Math.PI * 2)
+      pen.fill()
+    }
+  }
+
+  /* ---- 1. 과제 폴더 + grant.json + call.md ---- */
+
+  function drawFolderBase(pen, time, view) {
+    const come = phase(time, T_FOLDER, T_FOLDER + 0.8)
+    if (come <= 0) return
+    const { folder, gjson, call } = P
+    const { L } = view
+
+    pen.save()
+    pen.globalAlpha = come
+
+    // 폴더 탭과 본체
+    pen.fillStyle = 'rgba(255,255,255,0.58)'
+    pen.strokeStyle = rgba(TEAL, 0.42)
+    pen.lineWidth = 1.2
+    pen.beginPath()
+    pen.roundRect(folder.x, folder.y, folder.w, folder.h, 8)
+    pen.fill()
+    pen.stroke()
+    filename(pen, 'grants/neuroimmune-lps/', folder.x + 8, folder.y - 7, come)
+
+    // grant.json
+    const f1Flag = phase(time, T_FLAG1, T_FLAG1 + 0.7)
+    const f1Glow = lit(time, T_FLAG1, T_FLAG1 + 2.2)
+    paper(pen, gjson.x, gjson.y, gjson.w, gjson.h, 4, 8)
+    txt(pen, gjson.x + 9, gjson.y + 17, 'grant.json', 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+    badge(pen, gjson.x + gjson.w - 58, gjson.y + 4, L('수행 중', 'Active'), GREEN, 1, { h: 17, px: 7, size: 11 })
+
+    const dl1Y = gjson.y + 58
+    if (f1Flag > 0) {
+      pen.fillStyle = f1Glow > 0 ? rgba(MARK, 0.65 * f1Glow + 0.2) : rgba(CORAL, 0.16 * f1Flag)
+      pen.beginPath()
+      pen.roundRect(gjson.x + 6, dl1Y - 13, gjson.w - 12, 20, 3)
+      pen.fill()
+    }
+    txt(pen, gjson.x + 9, gjson.y + 38, '"status_basis": "E4"', 0.78, { size: 11, font: MONO })
+    txt(pen, gjson.x + 9, dl1Y, P.narrow ? '발표 2026-11-27' : L('1회차 발표: 2026-11-27', 'Review: 2026-11-27'), 1, { size: 11, weight: f1Flag > 0 ? 600 : 400, font: MONO, color: f1Flag > 0 ? CORAL : INK })
+    txt(pen, gjson.x + 9, gjson.y + 77, '  submitted: null', 0.85, { size: 11, font: MONO, color: f1Flag > 0 ? CORAL : PURPLE })
+    txt(pen, gjson.x + 9, gjson.y + 98, P.narrow ? '보고 2027-01-29' : L('1회차 보고: 2027-01-29', 'Report: 2027-01-29'), 0.75, { size: 11, font: MONO })
+
+    // call.md (공고 요구 사항 표)
+    const callCome = phase(time, T_FOLDER + 1.1, T_FOLDER + 1.9)
+    pen.save()
+    pen.globalAlpha = callCome
+    paper(pen, call.x, call.y, call.w, call.h, 4, 8)
+    txt(pen, call.x + 9, call.y + 17, 'call.md: ' + L('요구 사항', 'Call reqs'), 1, { size: 11.5, weight: 600, color: TEAL })
+
+    const reqs = [
+      ['2.1', L('연구 목표', 'Goals'), L('있음', 'Yes'), GREEN],
+      ['2.2', L('개체 수', 'Sample'), L('있음', 'Yes'), GREEN],
+      ['2.3', L('항체 차단', 'Block'), L('일부', 'Part'), BLUE],
+      ['3.2', L('자료 공개', 'Data'), L('공백', 'Gap'), CORAL],
+    ]
+    reqs.forEach(([sec, name, st, col], i) => {
+      const ry = call.y + 39 + 20 * i
+      txt(pen, call.x + 9, ry, sec, 0.8, { size: 11, font: MONO })
+      txt(pen, call.x + 35, ry, name, 0.92, { size: 11 })
+      badge(pen, call.x + call.w - 42, ry - 12, st, col, 1, { h: 16, px: 6, size: 11, filled: false })
+    })
+    pen.restore()
+
+    pen.restore()
+  }
+
+  /* ---- 2. evidence.md (목표별 근거표) ---- */
+
+  function drawEvidence(pen, time, view) {
+    const come = phase(time, T_EVID, T_EVID + 0.8)
+    if (come <= 0) return
+    const { x, y, w, h } = P.evid
+    const { L } = view
+    const f2Flag = phase(time, T_FLAG2, T_FLAG2 + 0.7)
+    const f2Glow = lit(time, T_FLAG2, T_FLAG2 + 2.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, x, y, w, h, 5, 11)
+
+    pen.fillStyle = rgba(TEAL, 0.08)
+    pen.fillRect(x + 1, y + 1, w - 2, 24)
+    txt(pen, x + 10, y + 17, 'evidence.md: ' + L('목표별 근거표', 'Goal evidence table'), 1, { size: 11.5, weight: 600, color: TEAL })
+    if (!P.narrow) txt(pen, x + w - 10, y + 17, L('기준일 2026-11-20', 'As of 2026-11-20'), 0.72, { size: 11, align: 'right', font: MONO })
+
+    const rows = [
+      ['1.1', L('급성 LPS 11쌍', 'Acute LPS 11p'), 'challenge.tsv', L('완료', 'Done'), GREEN, '2가 / S1'],
+      ['1.2', L('혈청 IL-6 상관', 'Serum IL-6'), 'cytokine.tsv', L('일부', 'Part'), BLUE, '2나 / S2'],
+      ['1.3', L('항체 차단 3/6배', 'Blocking 3/6'), 'worklog.md', L('일부', 'Part'), BLUE, '2다 / S3'],
+      ['1.4', L('회복기 10/12', 'Recovery 10/12'), 'intake.md', L('일부', 'Part'), BLUE, '2라 / S4'],
+      ['1.5', L('저장소 선정', 'Data repo'), L('근거 없음', 'No evidence'), L('시작 전', 'Open'), CORAL, '3나'],
+    ]
+
+    const rowH = P.narrow ? 30 : 26
+    rows.forEach((r, i) => {
+      const ry = y + 44 + rowH * i
+      const repLit = lit(time, T_REPORT + 0.45 * i, T_REPORT + 0.45 * i + 1.0)
+      const talkLit = i < 4 ? lit(time, T_TALK + 0.5 * i, T_TALK + 0.5 * i + 1.0) : 0
+      const activeLit = Math.max(repLit, talkLit)
+
+      if (i === 4 && f2Flag > 0) {
+        pen.fillStyle = f2Glow > 0 ? rgba(MARK, 0.65 * f2Glow + 0.18) : rgba(CORAL, 0.16 * f2Flag)
+        pen.fillRect(x + 6, ry - 15, w - 12, rowH - 3)
+      } else if (activeLit > 0) {
+        pen.fillStyle = rgba(MARK, 0.55 * activeLit)
+        pen.fillRect(x + 6, ry - 15, w - 12, rowH - 3)
+      }
+
+      txt(pen, x + 10, ry, r[0], 1, { size: 11.5, weight: 600, font: MONO, color: i === 4 && f2Flag > 0 ? CORAL : TEAL })
+      txt(pen, x + 38, ry, r[1], 0.95, { size: 11 })
+      if (!P.narrow) {
+        txt(pen, x + 148, ry, r[2], i === 4 ? 1 : 0.85, { size: 11, weight: i === 4 ? 600 : 400, font: i < 4 ? MONO : P.font, color: i === 4 ? CORAL : INK })
+        badge(pen, x + 258, ry - 12, r[3], r[4], 1, { h: 17, px: 6, size: 11, filled: i === 4 && f2Flag > 0 })
+        txt(pen, x + w - 10, ry, r[5], 0.72, { size: 11, align: 'right', font: MONO })
+      } else {
+        txt(pen, x + 144, ry, i === 4 ? r[2] : r[2].replace(/\.\w+$/, ''), 0.9, { size: 11, weight: i === 4 ? 600 : 400, font: i < 4 ? MONO : P.font, color: i === 4 ? CORAL : INK })
+        badge(pen, x + w - 54, ry - 12, r[3], r[4], 1, { h: 17, px: 6, size: 11, filled: i === 4 && f2Flag > 0 })
+      }
+    })
+    pen.restore()
+  }
+
+  /* ---- 3. 연차 보고서 + 평가 발표 (같은 표에서 끌어옴) ---- */
+
+  function drawOutputs(pen, time, view) {
+    const { L } = view
+
+    // 연차 보고서
+    const repCome = phase(time, T_REPORT - 0.5, T_REPORT + 0.3)
+    if (repCome > 0) {
+      const { x, y, w, h } = P.report
+      pen.save()
+      pen.globalAlpha = repCome
+      filename(pen, L('1회차 보고서', 'Annual Report'), x + 2, y - 7, repCome)
+      paper(pen, x, y, w, h, 5, 11)
+      txt(pen, x + 10, y + 19, L('2. 연구 수행 내용', '2. Progress'), 1, { size: 11.5, weight: 600, color: TEAL })
+
+      const items = [
+        ['2가', '1.1', L('11쌍 완료', '11p done'), GREEN],
+        ['2나', '1.2', L('IL-6 일부', 'IL-6 part'), BLUE],
+        ['2다', '1.3', L('차단 3/6배', 'Block 3/6'), BLUE],
+        ['2라', '1.4', L('회복기 10/12', 'Rec 10/12'), BLUE],
+        ['3나', '1.5', L('저장소 미정', 'Repo TBD'), CORAL],
+      ]
+      items.forEach(([sec, goal, desc, col], i) => {
+        const go = phase(time, T_REPORT + 0.55 * i + 0.4, T_REPORT + 0.55 * i + 0.9)
+        if (go <= 0) return
+        const ry = y + 40 + 22 * i
+        const glow = lit(time, T_REPORT + 0.55 * i + 0.4, T_REPORT + 0.55 * i + 1.2)
+        if (glow > 0) {
+          pen.fillStyle = rgba(MARK, 0.55 * glow)
+          pen.fillRect(x + 7, ry - 13, w - 14, 18)
+        }
+        txt(pen, x + 10, ry, sec, go, { size: 11, weight: 600, color: TEAL })
+        txt(pen, x + 36, ry, goal, go, { size: 11, weight: 600, font: MONO, color: col })
+        txt(pen, x + 66, ry, desc, go * 0.92, { size: 11 })
+      })
+      pen.restore()
+    }
+
+    // 평가 발표 (같은 목표 1.1~1.4)
+    const talkCome = phase(time, T_TALK - 0.5, T_TALK + 0.3)
+    if (talkCome > 0) {
+      const { x, y, w, h } = P.talk
+      pen.save()
+      pen.globalAlpha = talkCome
+      filename(pen, L('1회차 평가 발표', 'Review Talk'), x + 2, y - 7, talkCome)
+      paper(pen, x, y, w, h, 5, 11)
+      txt(pen, x + 10, y + 19, L('발표 슬라이드 S1–S4', 'Slides S1–S4'), 1, { size: 11.5, weight: 600, color: BLUE })
+
+      const slides = [
+        ['S1', '1.1', L('11쌍 LPS', '11p LPS'), GREEN],
+        ['S2', '1.2', L('IL-6 상관', 'IL-6 corr'), BLUE],
+        ['S3', '1.3', L('차단 3/6', 'Block 3/6'), BLUE],
+        ['S4', '1.4', L('회복 10/12', 'Rec 10/12'), BLUE],
+      ]
+      const sw = (w - 26) / 2
+      const sh = 52
+      slides.forEach(([sn, goal, label, col], i) => {
+        const go = phase(time, T_TALK + 0.55 * i + 0.4, T_TALK + 0.55 * i + 0.9)
+        if (go <= 0) return
+        const sx = x + 9 + (i % 2) * (sw + 8)
+        const sy = y + 30 + Math.floor(i / 2) * (sh + 8)
+        const glow = lit(time, T_TALK + 0.55 * i + 0.4, T_TALK + 0.55 * i + 1.2)
+        pen.save()
+        pen.globalAlpha = go
+        if (glow > 0) {
+          pen.fillStyle = rgba(MARK, 0.6 * glow)
+          pen.beginPath()
+          pen.roundRect(sx - 2, sy - 2, sw + 4, sh + 4, 5)
+          pen.fill()
+        }
+        pen.fillStyle = '#f5f8f8'
+        pen.strokeStyle = rgba(col, 0.5)
+        pen.lineWidth = 1
+        pen.beginPath()
+        pen.roundRect(sx, sy, sw, sh, 4)
+        pen.fill()
+        pen.stroke()
+        txt(pen, sx + 7, sy + 17, `${sn}: ${goal}`, 1, { size: 11, weight: 600, font: MONO, color: col })
+        txt(pen, sx + 7, sy + 37, label, 0.9, { size: 11 })
+        pen.restore()
+      })
+      pen.restore()
+    }
+  }
+
+  /* ---- 4. check_grants.py 자동 점검 ---- */
+
+  function drawTerminal(pen, time, view) {
+    const come = phase(time, T_CHECK, T_CHECK + 0.7)
+    if (come <= 0) return
+    const { x, y, w, h } = P.term
+    const { L } = view
+    const f1 = phase(time, T_FLAG1, T_FLAG1 + 0.6)
+    const f2 = phase(time, T_FLAG2, T_FLAG2 + 0.6)
+
+    pen.save()
+    pen.globalAlpha = come
+    pen.shadowColor = 'rgba(28,52,56,0.22)'
+    pen.shadowBlur = 12
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#243436'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 7)
+    pen.fill()
+    pen.restore()
+
+    pen.save()
+    pen.globalAlpha = come
+    // 명령줄
+    txt(pen, x + 14, y + 23, '$ python3 check_grants.py --today 2026-11-28', 0.92, { size: P.narrow ? 11 : 12, weight: 600, font: MONO, color: [195, 232, 226] })
+
+    // 경고 1: 마감 경과
+    if (f1 > 0) {
+      const y1 = y + (P.narrow ? 50 : 52)
+      pen.fillStyle = rgba(MARK, 0.16 * f1)
+      pen.beginPath()
+      pen.roundRect(x + 10, y1 - 15, w - 20, 23, 4)
+      pen.fill()
+      badge(pen, x + 14, y1 - 12, L('마감 경과', 'Overdue'), CORAL, f1, { h: 18, px: 7, size: 11 })
+      txt(pen, x + (P.narrow ? 82 : 86), y1 + 1, P.narrow ? L('1회차 발표 2026-11-27 미제출', 'Review 2026-11-27 null') : L('1회차 발표 2026-11-27 (submitted: null, 접수 확인 필요)', 'Review talk 2026-11-27 (submitted: null, verify receipt)'), f1, { size: 11.5, color: [255, 224, 150] })
+    }
+
+    // 경고 2: 근거 없음
+    if (f2 > 0) {
+      const y2 = y + (P.narrow ? 82 : 81)
+      pen.fillStyle = rgba(CORAL, 0.22 * f2)
+      pen.beginPath()
+      pen.roundRect(x + 10, y2 - 15, w - 20, 23, 4)
+      pen.fill()
+      badge(pen, x + 14, y2 - 12, L('빈 근거', 'Unbacked'), CORAL, f2, { h: 18, px: 7, size: 11 })
+      txt(pen, x + (P.narrow ? 76 : 86), y2 + 1, P.narrow ? L('1.5 근거 없음 (저장소 선정)', '1.5 No evidence (data repo)') : L('1.5 근거 없음: 자료를 공개할 저장소 선정 (계획서 11쪽)', '1.5 No evidence: select public data repository (p. 11)'), f2, { size: 11.5, color: [255, 198, 186] })
+    }
+    pen.restore()
+  }
+
+  /* ---- 연결선과 스파크 ---- */
+
+  function drawLinks(pen, time) {
+    const { gjson, evid, report, talk, term } = P
+
+    // evidence.md -> 보고서 (5개 목표 행)
+    const rg = phase(time, T_REPORT, T_REPORT + 1.0)
+    if (rg > 0) {
+      for (let i = 0; i < 5; i++) {
+        const a = P.narrow ? [evid.x + 70 + 14 * i, evid.y + evid.h] : [evid.x + evid.w, evid.y + 40 + 26 * i]
+        const b = P.narrow ? [report.x + 28 + 24 * i, report.y] : [report.x, report.y + 36 + 22 * i]
+        const active = lit(time, T_REPORT + 0.55 * i, T_REPORT + 0.55 * i + 1.1)
+        if (active > 0) curve(pen, a, b, -0.06, rg, rgba(MARK, 0.8 * active), 5)
+        curve(pen, a, b, -0.06, rg, rgba(TEAL, 0.55), 1.3)
+        spark(pen, a, b, -0.06, (time - (T_REPORT + 0.55 * i)) / 0.75, DEEP)
+      }
+    }
+
+    // evidence.md -> 평가 발표 (같은 1.1~1.4 행)
+    const tg = phase(time, T_TALK, T_TALK + 1.0)
+    if (tg > 0) {
+      for (let i = 0; i < 4; i++) {
+        const a = P.narrow ? [evid.x + 190 + 18 * i, evid.y + evid.h] : [evid.x + evid.w, evid.y + 40 + 26 * i]
+        const b = P.narrow ? [talk.x + 24 + 28 * i, talk.y] : [talk.x, talk.y + 52 + 24 * i]
+        const active = lit(time, T_TALK + 0.55 * i, T_TALK + 0.55 * i + 1.1)
+        if (active > 0) curve(pen, a, b, 0.08, tg, rgba(MARK, 0.8 * active), 5)
+        curve(pen, a, b, 0.08, tg, rgba(BLUE, 0.58), 1.3)
+        spark(pen, a, b, 0.08, (time - (T_TALK + 0.55 * i)) / 0.75, BLUE)
+      }
+    }
+
+    // check_grants.py -> grant.json (2026-11-27): 왼쪽 바깥 여백으로 깨끗이 우회해 글자를 가로지르지 않음
+    const f1 = phase(time, T_FLAG1, T_FLAG1 + 0.8)
+    if (f1 > 0) {
+      const gx = P.narrow ? 6 : 10
+      const yTop = gjson.y + 58
+      const yBot = term.y + 44
+      pen.save()
+      pen.strokeStyle = rgba(CORAL, 0.88 * f1)
+      pen.lineWidth = 1.8
+      pen.setLineDash([5, 3])
+      pen.beginPath()
+      pen.moveTo(term.x, yBot)
+      pen.lineTo(gx, yBot)
+      pen.lineTo(gx, yTop)
+      pen.lineTo(gjson.x, yTop)
+      pen.stroke()
+      pen.setLineDash([])
+      // 도착점 작은 원
+      pen.fillStyle = rgba(CORAL, f1)
+      pen.beginPath()
+      pen.arc(gjson.x, yTop, 3.2, 0, Math.PI * 2)
+      pen.fill()
+      pen.restore()
+    }
+
+    // check_grants.py -> evidence.md (1.5): 좁은 화면에서는 보고서·발표 사이 중앙 통로(x=175)로 깨끗이 통과
+    const f2 = phase(time, T_FLAG2, T_FLAG2 + 0.8)
+    if (f2 > 0) {
+      if (P.narrow) {
+        const cx = 175
+        pen.save()
+        pen.strokeStyle = rgba(CORAL, 0.88 * f2)
+        pen.lineWidth = 1.8
+        pen.setLineDash([5, 3])
+        pen.beginPath()
+        pen.moveTo(cx, term.y)
+        pen.lineTo(cx, evid.y + evid.h)
+        pen.stroke()
+        pen.setLineDash([])
+        pen.fillStyle = rgba(CORAL, f2)
+        pen.beginPath()
+        pen.arc(cx, evid.y + evid.h, 3.2, 0, Math.PI * 2)
+        pen.fill()
+        pen.restore()
+      } else {
+        const a = [term.x + 290, term.y]
+        const b = [evid.x + evid.w * 0.62, evid.y + evid.h]
+        curve(pen, a, b, 0.06, f2, rgba(CORAL, 0.88), 1.8, [5, 3])
+        spark(pen, b, a, -0.06, (time - T_FLAG2) / 0.8, CORAL)
+      }
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawFolderBase(pen, time, view)
+    drawEvidence(pen, time, view)
+    drawOutputs(pen, time, view)
+    drawLinks(pen, time)
+    drawTerminal(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 696] : [722, 482]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_EVID) return L('과제 폴더 안에 상태와 마감(grant.json)과 공고 요구 사항(call.md)을 파일 하나로 모아 둔다.', 'One grant folder keeps status and deadlines in grant.json alongside requirements in call.md.')
+      if (time < T_REPORT) return L('선정 뒤에는 계획서 목표마다 한 행씩 evidence.md 근거표를 채운다.', 'After funding starts, evidence.md tracks each promised goal row by row with opened evidence.')
+      if (time < T_TALK) return L('연차 보고서는 evidence.md의 목표 행을 그대로 끌어와 각 절을 쓴다.', 'The annual report pulls its progress sections directly from the goal rows in evidence.md.')
+      if (time < T_CHECK) return L('평가 발표 역시 같은 evidence.md 행을 읽어 보고서와 발표의 숫자를 일치시킨다.', 'The review talk draws from the exact same rows so report and slides cite identical numbers.')
+      if (time < T_FLAG2) return L('check_grants.py가 grant.json을 읽어 제출 기록이 비어 있는 2026-11-27 마감을 경고한다.', 'check_grants.py scans grant.json and flags the overdue 2026-11-27 deadline with no submission.')
+      return L('이어서 evidence.md의 1.5 근거 없음 행도 함께 잡아내 보고 전에 빈 약속을 드러낸다.', 'It also flags goal 1.5 as unbacked in evidence.md so missing work surfaces before submission.')
+    },
+    alt: ({ L }) =>
+      L(
+        '과제 폴더에 grant.json, call.md, evidence.md가 들어 있고 연차 보고서와 평가 발표가 모두 evidence.md의 같은 목표 행을 끌어온다. check_grants.py는 지난 마감 2026-11-27과 1.5 근거 없음 목표를 경고한다.',
+        'A grant folder holds grant.json, call.md and evidence.md. Both the annual report and review talk pull from the same goal rows in evidence.md, while check_grants.py flags the overdue 2026-11-27 deadline and unbacked goal 1.5.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

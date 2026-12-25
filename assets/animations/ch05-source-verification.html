@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>원자료 확인과 작업 기록의 이어받기</title>
+</head>
+<body>
+<noscript><img src="ch05-source-verification.png" alt="검색 요약을 후보로 두고 challenge.tsv를 열어 11/11을 센 뒤 없다와 찾지 못했다를 구분해 worklog.md 맨 위에 다섯 칸 기록을 적고 새 세션이 이어받는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 5장. 원자료 확인과 작업 기록.
+ *
+ * 검색 요약은 확인할 위치를 가리키는 후보일 뿐이다. AI 에이전트가 원자료 challenge.tsv를 열어
+ * 11개 한배새끼 쌍을 직접 세고(11/11, 평균 차 1.13, p = 0.0010), 글자 파일만 뒤진 항목은
+ * '없다' 대신 '찾지 못했다'로 바로잡는다. 그 결과를 worklog.md 맨 위에 다섯 칸으로 적으면
+ * 옛 기록은 그대로 아래로 밀리고, 다음 새 세션이 첫 항목만 읽고 다음 할 일을 곧바로 이어받는다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 시각(초)
+  const T_CAND = 0.4
+  const T_TSV = 4.2
+  const T_COUNT = 6.2
+  const T_COUNT_END = 11.4
+  const T_NOTFOUND = 12.2
+  const T_SHIFT = 17.6
+  const T_LOG = 18.4
+  const T_NEXT = 24.8
+  const END = 30
+
+  const PAIRS = ['B01', 'B02', 'B03', 'B04', 'B05', 'B06', 'B08', 'B09', 'B10', 'B11', 'B12']
+  const ROWS = [
+    ['10000', '11', '1.13', '11', '0.0010'],
+    ['5000', '12', '1.21', '12', '0.0005'],
+    ['20000', '11', '1.13', '11', '0.0010'],
+  ]
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 752 : 470
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        cand: { x: 14, y: 26, w: 322, h: 72 },
+        tsv: { x: 14, y: 122, w: 322, h: 178 },
+        nf: { x: 14, y: 324, w: 322, h: 98 },
+        log: { x: 14, y: 446, w: 322, h: 292 },
+        agentHome: [314, 144],
+        nextBot: [306, 708],
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        cand: { x: 16, y: 30, w: 328, h: 76 },
+        tsv: { x: 16, y: 132, w: 328, h: 176 },
+        nf: { x: 16, y: 334, w: 328, h: 120 },
+        log: { x: 422, y: 30, w: 284, h: 424 },
+        agentHome: [383, 76],
+        nextBot: [383, 358],
+      }
+    }
+  }
+
+  /* ---- 공용 그리기 ---- */
+
+  function txt(pen, x, y, str, alpha, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0 || !str) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function sheet(pen, x, y, w, h, r = 5, alpha = 1) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = 12
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(INK, 0.17)
+    pen.lineWidth = 0.9
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+    pen.restore()
+  }
+
+  function pill(pen, x, y, str, color, alpha, { size = 11, fillAlpha = 0.14, solid = false } = {}) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 14
+    const h = 20
+    pen.fillStyle = rgba(color, solid ? 1 : fillAlpha)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 10)
+    pen.fill()
+    if (!solid) {
+      pen.strokeStyle = rgba(color, 0.45)
+      pen.lineWidth = 0.9
+      pen.stroke()
+    }
+    pen.fillStyle = solid ? '#fff' : rgba(color, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + 14)
+    pen.restore()
+    return w
+  }
+
+  function highlight(pen, x, y, w, h, alpha) {
+    if (alpha <= 0) return
+    pen.fillStyle = rgba(MARK, alpha)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 3)
+    pen.fill()
+  }
+
+  function wipeText(pen, x, y, str, t, opts = {}) {
+    if (t <= 0) return
+    const { size = 11.5, weight = 400, color = INK, font = P.font } = opts
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    const w = pen.measureText(str).width
+    if (t < 1) {
+      pen.beginPath()
+      pen.rect(x - 2, y - size - 2, (w + 6) * t, size + 8)
+      pen.clip()
+    }
+    pen.fillStyle = rgba(color, 1)
+    pen.textAlign = 'left'
+    pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function fileLabel(pen, x, y, text, alpha, isMono = true) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 12px ${isMono ? MONO : P.font}`
+    pen.textAlign = 'left'
+    const dot = isMono ? text.lastIndexOf('.') : -1
+    if (dot > 0) {
+      const stem = text.slice(0, dot)
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(stem, x, y)
+      pen.fillStyle = rgba(TEAL, 1)
+      pen.fillText(text.slice(dot), x + pen.measureText(stem).width, y)
+    } else {
+      pen.fillStyle = rgba(INK, 0.9)
+      pen.fillText(text, x, y)
+    }
+    pen.restore()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  /** karpathy-wiki.html의 robot() 모양 */
+  function robot(pen, x, y, time, busy, alpha, label, { scale = 0.72, bodyColor = TEAL } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.2 * Math.sin(1.7 * time))
+    pen.scale(scale, scale)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.42 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 38 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(bodyColor, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, bodyColor)
+    pen.fillStyle = rgba(bodyColor, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9 + x * 0.05) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+    if (label) {
+      txt(pen, x, y + 29 * scale + 11, label, 0.92 * alpha, { size: 11, weight: 600, align: 'center', color: bodyColor })
+    }
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  function beam(pen, ax, ay, bx, by, alpha, color = DEEP) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.strokeStyle = rgba(color, 0.8 * alpha)
+    pen.lineWidth = 2.2
+    pen.setLineDash([4, 3])
+    pen.beginPath()
+    pen.moveTo(ax, ay)
+    pen.lineTo(bx, by)
+    pen.stroke()
+    pen.setLineDash([])
+    dotAt(pen, bx, by, 3.2, color)
+    pen.restore()
+  }
+
+  /* ---- 1. 검색 요약 카드 ---- */
+
+  function drawCandidate(pen, time, view) {
+    const { x, y, w, h } = P.cand
+    const come = phase(time, T_CAND, T_CAND + 0.7)
+    if (come <= 0) return
+    const dy = 10 * (1 - come)
+    fileLabel(pen, x + 2, y - 9 + dy, view.L('검색 요약 카드', 'Search summary card'), come, false)
+    sheet(pen, x, y + dy, w, h, 6, come)
+
+    const stamp = phase(time, 1.8, 2.4)
+    const active = lit(time, 1.6, 4.1)
+    if (active > 0) highlight(pen, x + 8, y + dy + 8, w - 16, h - 16, 0.35 * active)
+
+    // 후보 배지
+    pill(pen, x + 12, y + dy + 12, view.L('후보, 미확인', 'Candidate only'), BLUE, stamp, { size: 11, solid: false })
+    txt(pen, x + 12, y + dy + 50, view.L('"모든 쌍 일치"', '"All pairs match"'), come, { size: 12.5, weight: 600 })
+    const verified = phase(time, T_COUNT_END, T_COUNT_END + 0.5)
+    txt(pen, x + (P.narrow ? 126 : 130), y + dy + 50, view.L('→ 원자료 열기 전까지 보류', '→ Hold until raw check'), come * (1 - 0.3 * verified), { size: 11, color: BLUE })
+
+    // 후보로만 쓰라는 점선 표시
+    const checkPos = phase(time, 2.5, 3.6)
+    if (checkPos > 0 && !P.narrow) {
+      txt(pen, x + w - 12, y + dy + 26, view.L('확인할 위치만 가리킴', 'Pointer only'), checkPos * 0.85, { size: 11, align: 'right', color: INK })
+    }
+  }
+
+  /* ---- 2. 원자료 challenge.tsv ---- */
+
+  function drawTsv(pen, time, view) {
+    const { x, y, w, h } = P.tsv
+    const come = phase(time, T_TSV, T_TSV + 0.7)
+    if (come <= 0) return
+    const dy = 12 * (1 - come)
+    fileLabel(pen, x + 2, y - 9 + dy, 'challenge.tsv', come, true)
+    sheet(pen, x, y + dy, w, h, 6, come)
+
+    const cols = P.narrow ? [12, 82, 130, 184, 240] : [12, 86, 136, 192, 248]
+    const headers = ['min_reads', 'pairs', 'mean', 'higher', 'p']
+    const hy = y + dy + 22
+    headers.forEach((hd, i) => {
+      txt(pen, x + cols[i], hy, hd, 0.72 * come, { size: 11, weight: 600, font: MONO, color: TEAL })
+    })
+    pen.strokeStyle = rgba(INK, 0.18 * come)
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.moveTo(x + 10, hy + 6)
+    pen.lineTo(x + w - 10, hy + 6)
+    pen.stroke()
+
+    const rowFocus = lit(time, T_TSV + 0.8, T_COUNT_END + 0.6)
+    const rowDone = phase(time, T_COUNT_END, T_COUNT_END + 0.5)
+    ROWS.forEach((r, idx) => {
+      const ry = hy + 24 + idx * 21
+      if (idx === 0) {
+        if (rowFocus > 0) highlight(pen, x + 8, ry - 14, w - 16, 19, 0.65 * rowFocus)
+        else if (rowDone > 0) {
+          pen.fillStyle = rgba(GREEN, 0.14 * rowDone)
+          pen.beginPath()
+          pen.roundRect(x + 8, ry - 14, w - 16, 19, 3)
+          pen.fill()
+        }
+      }
+      r.forEach((val, ci) => {
+        txt(pen, x + cols[ci], ry, val, (idx === 0 ? 1 : 0.45) * come, {
+          size: 11.5,
+          weight: idx === 0 ? 600 : 400,
+          font: MONO,
+          color: idx === 0 && rowDone > 0.5 && (ci === 2 || ci === 4) ? TEAL : INK,
+        })
+      })
+    })
+
+    // 11개 한배새끼 쌍을 하나씩 세는 막대
+    const countProg = clamp((time - T_COUNT) / (T_COUNT_END - T_COUNT))
+    const nDone = Math.floor(countProg * PAIRS.length + 0.0001)
+    const stripY = y + dy + (P.narrow ? 114 : 110)
+    txt(pen, x + 12, stripY - 4, view.L('쌍 수 직접 세기 (B07 제외)', 'Count every pair (B07 excluded)'), come * phase(time, T_COUNT - 0.5, T_COUNT + 0.2), { size: 11, weight: 600, color: INK })
+
+    const chipW = (w - 24 - 10 * 2.5) / 11
+    PAIRS.forEach((code, i) => {
+      const cx = x + 12 + i * (chipW + 2.5)
+      const cy = stripY + 3
+      const done = i < nDone
+      const active = countProg > 0 && countProg < 1 && i === nDone
+      pen.fillStyle = active ? rgba(MARK, 0.95) : done ? rgba(GREEN, 0.85) : rgba(INK, 0.1)
+      pen.beginPath()
+      pen.roundRect(cx, cy, chipW, 18, 3)
+      pen.fill()
+      txt(pen, cx + chipW / 2, cy + 13, String(i + 1), come, {
+        size: 11,
+        weight: 600,
+        align: 'center',
+        color: done ? [255, 255, 255] : INK,
+      })
+    })
+
+    // 검증 수치 요약
+    const statY = stripY + (P.narrow ? 42 : 46)
+    if (countProg > 0) {
+      const shown = Math.min(11, Math.max(1, nDone))
+      const summary = view.L(
+        `확인값: ${shown}/11, 평균 차 1.13, p = 0.0010`,
+        `Verified: ${shown}/11, mean 1.13, p = 0.0010`
+      )
+      if (rowFocus > 0 && countProg >= 0.95) highlight(pen, x + 10, statY - 14, w - 20, 20, 0.5 * rowFocus)
+      txt(pen, x + 12, statY, summary, phase(time, T_COUNT, T_COUNT + 0.4), {
+        size: 11.5,
+        weight: 600,
+        color: rowDone > 0.4 ? GREEN : TEAL,
+      })
+    }
+  }
+
+  /* ---- 3. 없다 vs 찾지 못했다 ---- */
+
+  function drawNotFound(pen, time, view) {
+    const { x, y, w, h } = P.nf
+    const come = phase(time, T_NOTFOUND, T_NOTFOUND + 0.65)
+    if (come <= 0) return
+    const dy = 10 * (1 - come)
+    fileLabel(pen, x + 2, y - 9 + dy, view.L('표기 구분: 없다 vs 찾지 못했다', 'Distinction: absent vs not found'), come, false)
+    sheet(pen, x, y + dy, w, h, 6, come)
+
+    const active = lit(time, T_NOTFOUND + 0.5, T_SHIFT)
+    const fix = phase(time, T_NOTFOUND + 2.0, T_NOTFOUND + 2.8)
+    const row1Y = y + dy + 28
+    const row2Y = y + dy + (P.narrow ? 62 : 70)
+
+    if (active > 0) highlight(pen, x + 8, row1Y - 17, w - 16, 36, 0.4 * active)
+
+    // 1행: 글자 파일만 검색한 경우
+    txt(pen, x + 12, row1Y, view.L('글자 파일만 검색:', 'Text files only:'), come, { size: 11.5, weight: 600 })
+    const wrongX = x + (P.narrow ? 116 : 122)
+    txt(pen, wrongX, row1Y, view.L('없다', 'none'), come * mix(1, 0.45, fix), { size: 12, weight: 600, color: CORAL })
+    if (fix > 0) {
+      pen.strokeStyle = rgba(CORAL, 0.95 * fix)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(wrongX - 2, row1Y - 4)
+      pen.lineTo(wrongX + (view.lang === 'en' ? 32 : 28) * fix, row1Y - 4)
+      pen.stroke()
+      pill(pen, wrongX + 40, row1Y - 15, view.L('찾지 못했다', 'Not found'), GREEN, fix, { size: 11, solid: true })
+    }
+    txt(pen, x + 12, row1Y + 17, view.L('검색 위치, 검색어 적음 (사진 폴더 미확인)', 'Log scope & query (photo folder unopened)'), come * fix, { size: 11, color: TEAL })
+
+    // 구분선
+    pen.strokeStyle = rgba(INK, 0.14 * come)
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.moveTo(x + 12, row2Y - 17)
+    pen.lineTo(x + w - 12, row2Y - 17)
+    pen.stroke()
+
+    // 2행: 있을 곳 모두 열람한 경우
+    const row2In = phase(time, T_NOTFOUND + 3.2, T_NOTFOUND + 3.8)
+    txt(pen, x + 12, row2Y + 2, view.L('있을 곳 모두 열람:', 'All sources opened:'), come * row2In, { size: 11.5, weight: 600 })
+    pill(pen, x + (P.narrow ? 128 : 134), row2Y - 13, view.L('없다 허용', 'Absent allowed'), TEAL, row2In, { size: 11, solid: false })
+    if (!P.narrow) {
+      txt(pen, x + 12, row2Y + 22, view.L('열지 않은 파일은 확인하지 않음으로 표기', 'Unopened files are listed as unchecked'), come * row2In * 0.82, { size: 11 })
+    }
+  }
+
+  /* ---- 4. worklog.md (맨 위에 5칸 추가 + 옛 항목 아래 이동) ---- */
+
+  function drawWorklog(pen, time, view) {
+    const { x, y, w, h } = P.log
+    const { narrow } = P
+    const come = phase(time, 0.8, 1.5)
+    if (come <= 0) return
+    fileLabel(pen, x + 2, y - 9, 'worklog.md', come, true)
+    sheet(pen, x, y, w, h, 6, come)
+
+    const shift = phase(time, T_SHIFT, T_SHIFT + 1.0)
+    const oldTop = y + 18
+    const oldShifted = y + (narrow ? 190 : 254)
+    const oldY = mix(oldTop, oldShifted, shift)
+
+    // 기존 옛 항목 (고치지 않고 아래로 내려감)
+    pen.save()
+    pen.beginPath()
+    pen.rect(x + 4, y + 4, w - 8, h - 8)
+    pen.clip()
+
+    pen.fillStyle = rgba(INK, 0.045 * come)
+    pen.beginPath()
+    pen.roundRect(x + 10, oldY, w - 20, narrow ? 46 : 108, 4)
+    pen.fill()
+    txt(pen, x + 18, oldY + 18, '## 2026-09-09', 0.65 * come, { size: 11.5, weight: 600, font: MONO, color: INK })
+    txt(pen, x + 114, oldY + 18, view.L('급성 LPS 비교', 'LPS run'), 0.62 * come, { size: 11.5, weight: 600 })
+    txt(pen, x + 18, oldY + 36, view.L('결과: challenge.tsv 11쌍 (보존)', 'Result: challenge.tsv 11 pairs (kept)'), 0.52 * come, { size: 11 })
+    if (!narrow) {
+      txt(pen, x + 18, oldY + 56, view.L('사람 결정: B07 제외 (책임자)', 'Decision: exclude B07 (PI)'), 0.52 * come, { size: 11 })
+      txt(pen, x + 18, oldY + 75, view.L('옛 항목은 고치지 않음', 'Prior entry left unchanged'), 0.68 * shift, { size: 11, color: TEAL })
+    }
+
+    // 새 5칸 항목 (맨 위에 추가)
+    const newIn = phase(time, T_LOG, T_LOG + 0.6)
+    if (newIn > 0) {
+      const nx = x + 10
+      const ny = y + 10
+      const nw = w - 20
+      const nh = narrow ? 172 : 228
+      pen.fillStyle = rgba(TEAL, 0.055 * newIn)
+      pen.beginPath()
+      pen.roundRect(nx, ny, nw, nh, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(TEAL, 0.45 * newIn)
+      pen.lineWidth = 1.1
+      pen.stroke()
+
+      const headLine = view.L('## 2026-09-21 원자료 대조', '## 2026-09-21 Source check')
+      wipeText(pen, nx + 10, ny + 21, headLine, phase(time, T_LOG, T_LOG + 0.7), { size: 12, weight: 600, color: TEAL })
+
+      const fields = [
+        [view.L('한 일', 'Work'), view.L('challenge.tsv 직접 대조', 'Verify challenge.tsv'), T_LOG + 0.7],
+        [view.L('입력', 'Input'), 'score.tsv, challenge.tsv', T_LOG + 1.6],
+        [view.L('결과', 'Result'), view.L('11/11, 차 1.13, p=0.0010', '11/11, diff 1.13, p=0.0010'), T_LOG + 2.5],
+        [view.L('결정', 'Decided'), view.L('B07 제외 (책임자 09-09)', 'Exclude B07 (PI 09-09)'), T_LOG + 3.4],
+        [view.L('다음', 'Next'), view.L('R1.P2 대조, 사진 확인', 'Check R1.P2 & lot photo'), T_LOG + 4.3],
+      ]
+
+      const rowGap = narrow ? 27 : 37
+      const startY = ny + (narrow ? 45 : 52)
+      fields.forEach(([k, v, at], i) => {
+        const fy = startY + i * rowGap
+        const wProg = phase(time, at, at + 0.75)
+        if (wProg <= 0) return
+        const fresh = lit(time, at, at + 0.95)
+        const nextPick = i === 4 ? phase(time, T_NEXT + 0.6, T_NEXT + 1.3) : 0
+        if (fresh > 0) highlight(pen, nx + 6, fy - 14, nw - 12, narrow ? 21 : 28, 0.55 * fresh)
+        if (nextPick > 0) {
+          pen.fillStyle = rgba(MARK, 0.45 * nextPick)
+          pen.beginPath()
+          pen.roundRect(nx + 6, fy - 14, nw - 12, narrow ? 21 : 28, 4)
+          pen.fill()
+        }
+        // 번호 + 칸 이름
+        pen.fillStyle = rgba(i === 4 && nextPick > 0.3 ? DEEP : TEAL, 0.16)
+        pen.beginPath()
+        pen.roundRect(nx + 8, fy - 12, narrow ? 44 : 46, 17, 4)
+        pen.fill()
+        txt(pen, nx + (narrow ? 30 : 31), fy, k, 1, { size: 11, weight: 600, align: 'center', color: TEAL })
+        wipeText(pen, nx + 60, fy, v, wProg, { size: 11.5, weight: i === 2 || i === 4 ? 600 : 400, color: i === 2 ? GREEN : INK })
+      })
+    }
+
+    // 새 세션 이어받기 배너
+    const nextIn = phase(time, T_NEXT, T_NEXT + 0.8)
+    if (nextIn > 0) {
+      const bx = x + 10
+      const by = y + h - (narrow ? 46 : 50)
+      pen.fillStyle = rgba(GREEN, 0.12 * nextIn)
+      pen.beginPath()
+      pen.roundRect(bx, by, w - 20, 38, 6)
+      pen.fill()
+      pen.strokeStyle = rgba(GREEN, 0.5 * nextIn)
+      pen.lineWidth = 1
+      pen.stroke()
+      txt(pen, bx + 12, by + 16, view.L('새 세션: 첫 항목만 읽음', 'New session reads top entry'), nextIn, { size: 11.5, weight: 600, color: GREEN })
+      txt(pen, bx + 12, by + 31, view.L('→ R1.P2 대조 바로 시작', '→ Starts R1.P2 check at once'), nextIn, { size: 11, color: INK })
+    }
+    pen.restore()
+  }
+
+  /* ---- 에이전트 위치 ---- */
+
+  function agentPos(time) {
+    if (P.narrow) {
+      const p1 = phase(time, T_TSV - 0.3, T_TSV + 0.5)
+      const p2 = phase(time, T_NOTFOUND - 0.2, T_NOTFOUND + 0.5)
+      const p3 = phase(time, T_SHIFT - 0.2, T_SHIFT + 0.6)
+      let y = mix(52, 108, p1)
+      y = mix(y, 354, p2)
+      y = mix(y, 470, p3)
+      return [312, y]
+    }
+    const p1 = phase(time, T_TSV - 0.3, T_TSV + 0.5)
+    const p2 = phase(time, T_NOTFOUND - 0.2, T_NOTFOUND + 0.5)
+    const p3 = phase(time, T_SHIFT - 0.2, T_SHIFT + 0.6)
+    let y = mix(74, 214, p1)
+    y = mix(y, 386, p2)
+    y = mix(y, 152, p3)
+    return [383, y]
+  }
+
+  function paint(pen, time, view) {
+    const { W, H, narrow } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawCandidate(pen, time, view)
+    drawTsv(pen, time, view)
+    drawNotFound(pen, time, view)
+    drawWorklog(pen, time, view)
+
+    const [ax, ay] = agentPos(time)
+    // 에이전트 작업 연결선
+    if (!narrow) {
+      beam(pen, ax - 20, ay, P.cand.x + P.cand.w, 68, lit(time, 1.6, 4.0), BLUE)
+      beam(pen, ax - 20, ay, P.tsv.x + P.tsv.w, 206, lit(time, T_TSV + 0.6, T_COUNT_END + 0.5), DEEP)
+      beam(pen, ax - 20, ay, P.nf.x + P.nf.w, 376, lit(time, T_NOTFOUND + 0.5, T_SHIFT - 0.1), CORAL)
+      beam(pen, ax + 20, ay, P.log.x, 152, lit(time, T_LOG, T_NEXT - 0.2), TEAL)
+    }
+
+    const busy = Math.max(
+      lit(time, 1.6, 4.0),
+      lit(time, T_TSV + 0.5, T_COUNT_END + 0.4),
+      lit(time, T_NOTFOUND + 0.5, T_SHIFT),
+      lit(time, T_LOG, T_NEXT - 0.3)
+    )
+    const botAlpha = phase(time, 0.8, 1.4)
+    robot(pen, ax, ay, time, busy, botAlpha, narrow ? '' : view.L('에이전트', 'Agent'), { scale: narrow ? 0.56 : 0.72 })
+
+    // 다음 새 세션 에이전트
+    const nextIn = phase(time, T_NEXT, T_NEXT + 0.8)
+    if (nextIn > 0) {
+      const [nx, ny] = P.nextBot
+      if (!narrow) {
+        beam(pen, nx + 20, ny, P.log.x, P.log.y + 220, nextIn, GREEN)
+      }
+      robot(pen, nx, ny, time, lit(time, T_NEXT + 0.4, END), nextIn, narrow ? '' : view.L('새 세션', 'New session'), {
+        scale: narrow ? 0.5 : 0.72,
+        bodyColor: GREEN,
+      })
+    }
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 752] : [722, 470]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_TSV) return L('검색 요약에 "모든 쌍 일치"라고 적혀 있어도 확인할 위치를 가리키는 후보로만 둔다.', 'A search summary claiming all pairs match serves only as a candidate pointer to inspect.')
+      if (time < T_NOTFOUND) return L('에이전트가 원자료 challenge.tsv를 직접 열고 11개 쌍을 하나씩 세어 11/11, 평균 차 1.13, p = 0.0010을 확인한다.', 'The agent opens challenge.tsv directly, counts all 11 pairs one by one, and confirms 11/11, mean diff 1.13, p = 0.0010.')
+      if (time < T_SHIFT) return L('글자 파일만 검색한 항목에는 찾지 못했다고 쓰고 검색 위치와 검색어를 적는다. 있을 곳을 모두 열었을 때만 없다를 쓴다.', 'When only text files were searched, it records not found with the scope and query. Absent requires checking every place.')
+      if (time < T_NEXT) return L('확인한 사실은 worklog.md 맨 위에 날짜와 다섯 칸으로 적는다. 옛 항목은 고치지 않고 아래에 그대로 둔다.', 'Verified facts are prepended to worklog.md as a dated five-field entry while prior entries stay untouched below.')
+      return L('다음 날 열린 새 세션은 이전 대화가 없어도 worklog.md 첫 항목의 다음 할 일을 읽고 곧바로 이어서 실행한다.', 'A new session with no prior chat reads the top entry of worklog.md and immediately continues the next task.')
+    },
+    alt: ({ L }) =>
+      L(
+        '검색 요약 카드를 후보로 두고 AI 에이전트가 challenge.tsv를 열어 11/11, 평균 차 1.13, p = 0.0010을 직접 센다. 글자 파일만 검색한 항목은 찾지 못했다로 고치고, worklog.md 맨 위에 다섯 칸 항목을 추가해 새 세션이 곧바로 이어받는다.',
+        'A search summary card is marked candidate only. The AI agent opens challenge.tsv to verify 11/11, mean diff 1.13, and p = 0.0010, distinguishes absent from not found, prepends a five-field dated entry to worklog.md, and a new session immediately picks up the next task.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

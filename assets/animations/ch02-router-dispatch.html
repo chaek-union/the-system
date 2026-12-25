@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>진입 파일과 규칙 색인을 거쳐 결과 표를 저장하는 과정</title>
+</head>
+<body>
+<noscript><img src="ch02-router-dispatch.png" alt="짧은 entry.md가 rules/index.md를 가리키고 AI 에이전트가 맞는 행의 records.md만 열어 score.tsv를 Shared/projects/microglia-lps/results/에 저장하는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 2장. 진입 파일과 규칙 색인의 라우팅.
+ *
+ * 짧은 10줄 진입 파일(entry.md)은 규칙 본문을 담지 않고 두 열짜리 색인(rules/index.md)을 가리킨다.
+ * "분석 결과 표 저장" 요청이 들어오면 AI 에이전트는 색인에서 맞는 첫째 행만 골라
+ * rules/records.md 한 파일만 연다. 나머지 규칙 파일은 닫아 두어 맥락을 아낀다.
+ * 에이전트는 score.tsv를 바탕 화면을 지나쳐 Shared/projects/microglia-lps/results/에 저장한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (time, from, to) => phase(time, from, from + 0.35) * (1 - phase(time, to, to + 0.45))
+
+  // 시각(초)
+  const T_REQ = 2.0
+  const T_ENTRY = 4.6
+  const T_SCAN = 8.4
+  const T_MATCH = 10.6
+  const T_OPEN = 13.6
+  const T_GEN = 18.6
+  const T_SKIP = 20.6
+  const T_SAVE = 22.2
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 678 : 476
+
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        entry: { x: 12, y: 34, w: 192, h: 112 },
+        agent: [276, 86],
+        reqPos: [175, 168],
+        router: { x: 12, y: 204, w: 326, h: 130 },
+        recOpen: { x: 12, y: 358, w: 206, h: 116 },
+        closedBox: { x: 228, y: 358, w: 110, h: 116 },
+        desk: { x: 12, y: 492, w: 326, h: 42 },
+        shared: { x: 12, y: 552, w: 326, h: 114 },
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        entry: { x: 14, y: 34, w: 184, h: 168 },
+        router: { x: 214, y: 34, w: 274, h: 168 },
+        recOpen: { x: 506, y: 34, w: 202, h: 112 },
+        closedBox: { x: 506, y: 156, w: 202, h: 86 },
+        agent: [122, 362],
+        reqPos: [130, 266],
+        desk: { x: 274, y: 262, w: 148, h: 196 },
+        shared: { x: 438, y: 262, w: 270, h: 196 },
+      }
+    }
+  }
+
+  function text(pen, str, x, y, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 10, fill = '#fff') {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, w, h, fill, stroke, label, alpha, { size = 11, color = INK, weight = 600 } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    if (stroke) {
+      pen.strokeStyle = stroke
+      pen.lineWidth = 1
+      pen.stroke()
+    }
+    text(pen, label, x + w / 2, y + h / 2 + size * 0.36, 1, { size, weight, align: 'center', color })
+    pen.restore()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, time, come, busy, view, scale = 1) {
+    if (come <= 0) return
+    pen.save()
+    pen.globalAlpha *= come
+    pen.translate(x, y + 1.4 * Math.sin(1.7 * time))
+    pen.scale(scale * (0.76 + 0.24 * come), scale * (0.76 + 0.24 * come))
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.46 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 38 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2
+    pen.beginPath()
+    pen.moveTo(0, -19)
+    pen.lineTo(0, -26)
+    pen.stroke()
+    dotAt(pen, 0, -28, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-24, -19, 48, 36, 9)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-18, -12, 36, 20, 6)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-7.5, 7.5]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.6, 3.4 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+    text(pen, view.L('AI 에이전트', 'AI agent'), x, y + 34 * scale, come * 0.94, { size: 12, weight: 600, align: 'center' })
+  }
+
+  function way(a, b, bend, t) {
+    const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend]
+    return [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i])
+  }
+
+  function drawWire(pen, a, b, bend, grown, color, width = 1.6, dash = []) {
+    if (grown <= 0) return
+    pen.save()
+    pen.strokeStyle = color
+    pen.lineWidth = width
+    pen.setLineDash(dash)
+    pen.beginPath()
+    for (let i = 0; i <= 24; i++) pen[i ? 'lineTo' : 'moveTo'](...way(a, b, bend, (grown * i) / 24))
+    pen.stroke()
+    pen.restore()
+  }
+
+  function spark(pen, a, b, bend, t, color = DEEP) {
+    if (t <= 0 || t >= 1) return
+    const e = phase(t, 0, 1)
+    for (let i = 0; i < 5; i++) {
+      const at = e - 0.05 * i
+      if (at < 0) break
+      const [x, y] = way(a, b, bend, at)
+      pen.fillStyle = rgba(color, 0.9 - 0.17 * i)
+      pen.beginPath()
+      pen.arc(x, y, 4 - 0.5 * i, 0, Math.PI * 2)
+      pen.fill()
+    }
+  }
+
+  function drawTsvFile(pen, x, y, w, h, alpha, glow, label) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    if (glow > 0) {
+      pen.fillStyle = rgba(MARK, 0.72 * glow)
+      pen.beginPath()
+      pen.roundRect(x - 4, y - 4, w + 8, h + 8, 6)
+      pen.fill()
+    }
+    paper(pen, x, y, w, h, 4, 9)
+    pen.fillStyle = rgba(GREEN, 0.22)
+    pen.beginPath()
+    pen.moveTo(x + w - 12, y)
+    pen.lineTo(x + w, y + 12)
+    pen.lineTo(x + w - 12, y + 12)
+    pen.closePath()
+    pen.fill()
+    text(pen, label, x + 9, y + 18, 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+    const gx = x + 9
+    const gy = y + 25
+    const gw = w - 18
+    pen.fillStyle = rgba(TEAL, 0.25)
+    pen.fillRect(gx, gy, gw, 5)
+    const rows = h > 54 ? 3 : 2
+    for (let r = 1; r <= rows; r++) {
+      pen.fillStyle = rgba(INK, 0.22)
+      pen.fillRect(gx, gy + r * 7, gw * 0.42, 2.2)
+      pen.fillRect(gx + gw * 0.48, gy + r * 7, gw * 0.22, 2.2)
+      pen.fillRect(gx + gw * 0.75, gy + r * 7, gw * 0.22, 2.2)
+    }
+    pen.restore()
+  }
+
+  function drawEntry(pen, time, view) {
+    const e = P.entry
+    const come = phase(time, 0, 0.65)
+    const active = lit(time, T_ENTRY, T_SCAN + 0.5)
+    const keepMark = phase(time, T_ENTRY + 0.5, T_ENTRY + 1.0)
+
+    text(pen, 'entry.md', e.x + 2, e.y - 10, come, { size: 12, weight: 600, font: MONO, color: TEAL })
+    pill(pen, e.x + e.w - 46, e.y - 24, 46, 18, rgba(TEAL, 0.14), rgba(TEAL, 0.5), view.L('10줄', '10 ln'), come, { size: 11, color: TEAL })
+
+    pen.save()
+    pen.globalAlpha = come
+    if (active > 0) {
+      pen.fillStyle = rgba(MARK, 0.65 * active)
+      pen.beginPath()
+      pen.roundRect(e.x - 4, e.y - 4, e.w + 8, e.h + 8, 7)
+      pen.fill()
+    }
+    paper(pen, e.x, e.y, e.w, e.h, 5, 10)
+    text(pen, '# ' + view.L('진입 파일', 'Entry'), e.x + 11, e.y + 21, 1, { size: 12, weight: 600, color: TEAL })
+
+    const lines = P.narrow
+      ? [
+          ['1.', 'rules/index.md'],
+          ['2.', 'ontology.md'],
+          ['3.', 'approval.md'],
+        ]
+      : [
+          ['1.', 'rules/index.md'],
+          ['2.', 'ontology.md'],
+          ['3.', 'approval.md'],
+          ['4.', view.L('한국어, 결과 먼저', 'Result first')],
+          ['5.', view.L('규칙 추가 금지', 'Keep short')],
+        ]
+    const gap = P.narrow ? 25 : 26
+    lines.forEach(([num, body], i) => {
+      const y = e.y + 44 + i * gap
+      if (i === 0 && keepMark > 0) {
+        pen.fillStyle = rgba(MARK, mix(0.26, 0.72, active))
+        pen.beginPath()
+        pen.roundRect(e.x + 7, y - 14, e.w - 14, 20, 3)
+        pen.fill()
+      }
+      text(pen, num, e.x + 11, y, 0.8, { size: 11, weight: 600, color: TEAL })
+      text(pen, body, e.x + 28, y, i === 0 ? 1 : 0.72, { size: 11, weight: i === 0 ? 600 : 400, font: i < 3 ? MONO : P.font })
+    })
+    pen.restore()
+  }
+
+  function drawRouter(pen, time, view) {
+    const r = P.router
+    const come = phase(time, 0.25, 0.9)
+    const scanning = lit(time, T_SCAN, T_MATCH + 0.2)
+    const matched = phase(time, T_MATCH, T_MATCH + 0.5)
+    const matchGlow = lit(time, T_MATCH, T_OPEN + 1.0)
+
+    text(pen, 'rules/index.md', r.x + 2, r.y - 10, come, { size: 12, weight: 600, font: MONO, color: TEAL })
+    text(pen, view.L('규칙 색인', 'Router table'), r.x + r.w - 2, r.y - 10, come * 0.8, { size: 11.5, align: 'right' })
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, r.x, r.y, r.w, r.h, 5, 10)
+
+    const colSplit = r.x + (P.narrow ? 204 : 162)
+    pen.fillStyle = 'rgba(45,106,106,0.09)'
+    pen.beginPath()
+    pen.roundRect(r.x, r.y, r.w, 26, [5, 5, 0, 0])
+    pen.fill()
+    text(pen, view.L('하려는 일', 'Task'), r.x + 10, r.y + 17, 0.95, { size: 11.5, weight: 600, color: TEAL })
+    text(pen, view.L('읽을 파일', 'Rule file'), colSplit + 10, r.y + 17, 0.95, { size: 11.5, weight: 600, color: TEAL })
+
+    pen.strokeStyle = 'rgba(38,56,58,0.14)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.moveTo(colSplit, r.y + 26)
+    pen.lineTo(colSplit, r.y + r.h - 4)
+    pen.stroke()
+
+    const rows = [
+      [view.L('파일 저장, 이동, 찾기', 'Save, move, find files'), 'records.md'],
+      [view.L('메일 발송, 제출, 삭제', 'Send, submit, delete'), 'approval.md'],
+      [view.L('낱말 뜻 확인', 'Check term meaning'), 'ontology.md'],
+      [view.L('결과 확인과 보고', 'Verify & report'), 'facts.md'],
+    ]
+    const rowH = P.narrow ? 25 : 33
+    const startY = r.y + 28
+
+    if (scanning > 0.05 && matched < 0.95) {
+      const p = clamp((time - T_SCAN) / (T_MATCH - T_SCAN))
+      const scanRow = Math.min(3, Math.floor(p * 4))
+      pen.fillStyle = rgba(MARK, 0.42 * scanning)
+      pen.fillRect(r.x + 3, startY + scanRow * rowH + 1, r.w - 6, rowH - 2)
+    }
+
+    rows.forEach(([task, file], i) => {
+      const y = startY + i * rowH
+      if (i > 0) {
+        pen.strokeStyle = 'rgba(38,56,58,0.09)'
+        pen.beginPath()
+        pen.moveTo(r.x + 6, y)
+        pen.lineTo(r.x + r.w - 6, y)
+        pen.stroke()
+      }
+      const isMatch = i === 0 && matched > 0
+      if (isMatch) {
+        pen.fillStyle = rgba(MARK, mix(0.32, 0.78, matchGlow))
+        pen.beginPath()
+        pen.roundRect(r.x + 4, y + 2, r.w - 8, rowH - 4, 4)
+        pen.fill()
+      }
+      const dim = matched > 0 && i > 0 ? mix(1, 0.36, matched) : 1
+      text(pen, task, r.x + 10, y + rowH * 0.65, dim, { size: 11, weight: isMatch ? 600 : 400 })
+      text(pen, file, colSplit + 10, y + rowH * 0.65, dim, { size: 11, weight: isMatch ? 600 : 400, font: MONO, color: isMatch ? TEAL : INK })
+    })
+    pen.restore()
+  }
+
+  function drawRuleFiles(pen, time, view) {
+    const o = P.recOpen
+    const c = P.closedBox
+    const come = phase(time, 0.45, 1.1)
+    const open = phase(time, T_OPEN, T_OPEN + 0.8)
+    const openGlow = lit(time, T_OPEN, T_GEN + 0.5)
+
+    pen.save()
+    pen.globalAlpha = come
+    if (openGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.75 * openGlow)
+      pen.beginPath()
+      pen.roundRect(o.x - 4, o.y - 4, o.w + 8, o.h + 8, 7)
+      pen.fill()
+    }
+    paper(pen, o.x, o.y, o.w, o.h, 5, open > 0.2 ? 12 : 6, open > 0.2 ? '#fff' : '#f4f6f6')
+    pen.fillStyle = rgba(GREEN, open > 0.2 ? 0.9 : 0.3)
+    pen.fillRect(o.x, o.y, o.w, 4)
+    text(pen, 'rules/records.md', o.x + 10, o.y + 22, 1, { size: 11.5, weight: 600, font: MONO, color: open > 0.2 ? TEAL : INK })
+    pill(
+      pen,
+      o.x + o.w - 52,
+      o.y + 8,
+      44,
+      18,
+      open > 0.2 ? rgba(GREEN, 0.18) : 'rgba(38,56,58,0.08)',
+      open > 0.2 ? rgba(GREEN, 0.7) : 'rgba(38,56,58,0.2)',
+      open > 0.2 ? view.L('열림', 'Open') : view.L('대기', 'Closed'),
+      1,
+      { size: 11, color: open > 0.2 ? GREEN : INK }
+    )
+
+    if (open > 0.1) {
+      pen.save()
+      pen.globalAlpha *= open
+      text(pen, view.L('분석 결과 저장 위치:', 'Analysis results path:'), o.x + 10, o.y + 44, 0.9, { size: 11 })
+      pen.fillStyle = rgba(MARK, mix(0.28, 0.75, openGlow))
+      pen.beginPath()
+      pen.roundRect(o.x + 8, o.y + 51, o.w - 16, 36, 4)
+      pen.fill()
+      text(pen, 'Shared/projects/', o.x + 12, o.y + 66, 1, { size: 11, weight: 600, font: MONO, color: TEAL })
+      text(pen, 'microglia-lps/results/', o.x + 12, o.y + 81, 1, { size: 11, weight: 600, font: MONO, color: TEAL })
+      text(pen, view.L('바탕 화면 금지', 'Do not save to Desktop'), o.x + 10, o.y + 103, 0.82, { size: 11, color: CORAL })
+      pen.restore()
+    } else {
+      for (let i = 0; i < 3; i++) {
+        pen.fillStyle = rgba(INK, 0.16)
+        pen.fillRect(o.x + 10, o.y + 42 + i * 16, o.w - 24, 3)
+      }
+    }
+    pen.restore()
+
+    // 닫아 둔 나머지 3개 규칙 파일
+    pen.save()
+    pen.globalAlpha = come * mix(0.85, 0.65, open)
+    pen.fillStyle = '#eff2f2'
+    pen.beginPath()
+    pen.roundRect(c.x, c.y, c.w, c.h, 6)
+    pen.fill()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.setLineDash([4, 3])
+    pen.lineWidth = 1
+    pen.stroke()
+    pen.setLineDash([])
+
+    const closedLabel = P.narrow ? view.L('닫힘 (3개)', 'Closed (3)') : view.L('열지 않음 (1/4만 읽음, 맥락 절약)', 'Unopened (1/4 read, saves context)')
+    text(pen, closedLabel, c.x + 9, c.y + 18, 0.95, { size: 11, weight: 600 })
+
+    const others = ['approval.md', 'ontology.md', 'facts.md']
+    others.forEach((fn, i) => {
+      const ry = c.y + 26 + i * (P.narrow ? 28 : 19)
+      const rh = P.narrow ? 22 : 16
+      pen.fillStyle = '#fff'
+      pen.strokeStyle = 'rgba(38,56,58,0.16)'
+      pen.lineWidth = 0.7
+      pen.beginPath()
+      pen.roundRect(c.x + 8, ry, c.w - 16, rh, 3)
+      pen.fill()
+      pen.stroke()
+      text(pen, fn, c.x + 14, ry + (P.narrow ? 15 : 12), 0.72, { size: 11, font: MONO })
+      if (!P.narrow) {
+        text(pen, view.L('닫힘', 'Closed'), c.x + c.w - 14, ry + 12, 0.65, { size: 11, align: 'right' })
+      }
+    })
+    pen.restore()
+  }
+
+  function drawDestinations(pen, time, view) {
+    const { desk, shared, narrow, agent } = P
+    const come = phase(time, 0.4, 1.0)
+    const skip = phase(time, T_SKIP, T_SKIP + 0.6)
+    const save = phase(time, T_SAVE, T_SAVE + 1.8)
+    const landed = phase(time, T_SAVE + 1.6, T_SAVE + 2.1)
+
+    // 1) 바탕 화면 (저장 안 함)
+    pen.save()
+    pen.globalAlpha = come * mix(0.85, 0.64, skip)
+    pen.fillStyle = '#f5f6f6'
+    pen.beginPath()
+    pen.roundRect(desk.x, desk.y, desk.w, desk.h, 7)
+    pen.fill()
+    pen.strokeStyle = skip > 0.2 ? rgba(CORAL, 0.6) : 'rgba(38,56,58,0.2)'
+    pen.setLineDash([4, 3])
+    pen.lineWidth = 1.1
+    pen.stroke()
+    pen.setLineDash([])
+
+    if (narrow) {
+      text(pen, view.L('바탕 화면 (~/Desktop)', 'Desktop (~/Desktop)'), desk.x + 12, desk.y + 25, 0.9, { size: 11.5, weight: 600 })
+      if (skip > 0) pill(pen, desk.x + desk.w - 94, desk.y + 10, 84, 22, rgba(CORAL, 0.16), rgba(CORAL, 0.7), view.L('× 저장 안 함', '× Skipped'), skip, { size: 11, color: CORAL })
+    } else {
+      text(pen, view.L('바탕 화면', 'Desktop'), desk.x + 12, desk.y + 24, 0.9, { size: 12.5, weight: 600 })
+      text(pen, '~/Desktop/', desk.x + 12, desk.y + 42, 0.7, { size: 11, font: MONO })
+      if (skip > 0) {
+        const cx = desk.x + desk.w / 2
+        const cy = desk.y + 108
+        pen.strokeStyle = rgba(CORAL, 0.85 * skip)
+        pen.lineWidth = 3
+        pen.beginPath()
+        pen.moveTo(cx - 16, cy - 16); pen.lineTo(cx + 16, cy + 16)
+        pen.moveTo(cx + 16, cy - 16); pen.lineTo(cx - 16, cy + 16)
+        pen.stroke()
+        pill(pen, desk.x + 19, desk.y + 150, 110, 24, rgba(CORAL, 0.15), rgba(CORAL, 0.7), view.L('여기에 두지 않음', 'Not saved here'), skip, { size: 11, color: CORAL })
+      }
+    }
+    pen.restore()
+
+    // 2) Shared/projects/microglia-lps/results/ 폴더
+    pen.save()
+    pen.globalAlpha = come
+    pen.fillStyle = rgba(TEAL, landed > 0.2 ? 0.2 : 0.12)
+    pen.beginPath()
+    pen.roundRect(shared.x, shared.y - 12, 86, 18, [5, 5, 0, 0])
+    pen.fill()
+    pen.fillStyle = '#f8fafa'
+    pen.beginPath()
+    pen.roundRect(shared.x, shared.y, shared.w, shared.h, [0, 7, 7, 7])
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, landed > 0.2 ? 0.85 : 0.38)
+    pen.lineWidth = landed > 0.2 ? 1.6 : 1.1
+    pen.stroke()
+
+    text(pen, view.L('공유 결과 폴더', 'Shared results folder'), shared.x + 12, shared.y + 22, 1, { size: 12, weight: 600, color: TEAL })
+    if (narrow) {
+      text(pen, 'Shared/projects/microglia-lps/results/', shared.x + 12, shared.y + 40, 0.9, { size: 11, font: MONO, color: INK })
+    } else {
+      text(pen, 'Shared/projects/', shared.x + 12, shared.y + 41, 0.9, { size: 11, font: MONO, color: INK })
+      text(pen, 'microglia-lps/results/', shared.x + 12, shared.y + 56, 0.9, { size: 11, font: MONO, color: TEAL, weight: 600 })
+    }
+
+    if (landed > 0) {
+      const bx = narrow ? shared.x + shared.w - 88 : shared.x + shared.w - 96
+      const by = narrow ? shared.y + 78 : shared.y + 162
+      pill(pen, bx, by, 84, 22, rgba(GREEN, 0.95), null, view.L('✓ 저장 완료', '✓ Saved'), landed, { size: 11, color: [255, 255, 255] })
+      if (!narrow) {
+        text(pen, view.L('규칙대로 저장', 'Placed by rule'), shared.x + 14, shared.y + 177, landed * 0.9, { size: 11, color: GREEN, weight: 600 })
+      }
+    }
+    pen.restore()
+
+    // score.tsv 이동
+    const gen = phase(time, T_GEN, T_GEN + 0.6)
+    if (gen > 0) {
+      const start = narrow ? [18, desk.y - 4] : [agent[0] + 44, agent[1] - 24]
+      const end = narrow ? [shared.x + 14, shared.y + 54] : [shared.x + 74, shared.y + 76]
+      const fx = mix(start[0], end[0], save)
+      const fy = mix(start[1], end[1], save) - (narrow ? 6 : 24) * Math.sin(Math.PI * save)
+      const fw = narrow ? 124 : mix(94, 122, save)
+      const fh = narrow ? 48 : mix(56, 66, save)
+      const fileGlow = Math.max(lit(time, T_GEN, T_SAVE + 0.4), lit(time, T_SAVE + 1.5, T_SAVE + 2.8))
+      if (save > 0.05 && !narrow) {
+        drawWire(pen, [agent[0] + 36, agent[1] - 4], [end[0] + 10, end[1] + fh / 2], -0.1, save, rgba(TEAL, 0.45), 1.6, [4, 3])
+      }
+      drawTsvFile(pen, fx, fy, fw, fh, gen, fileGlow, 'score.tsv')
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H, entry, router, recOpen, agent, reqPos, narrow } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+    pen.textBaseline = 'alphabetic'
+
+    const w1 = phase(time, T_ENTRY + 0.8, T_SCAN)
+    const w2 = phase(time, T_MATCH + 0.4, T_OPEN)
+    if (narrow) {
+      drawWire(pen, [entry.x + entry.w / 2, entry.y + entry.h], [router.x + router.w / 2, router.y], 0, w1, rgba(TEAL, 0.6), 1.8)
+      drawWire(pen, [router.x + 100, router.y + router.h], [recOpen.x + recOpen.w / 2, recOpen.y], 0, w2, rgba(GREEN, 0.75), 1.8)
+    } else {
+      drawWire(pen, [entry.x + entry.w, entry.y + 42], [router.x, router.y + 42], 0, w1, rgba(TEAL, 0.6), 1.8)
+      drawWire(pen, [router.x + router.w, router.y + 46], [recOpen.x, recOpen.y + 46], 0, w2, rgba(GREEN, 0.75), 1.8)
+      const w0 = phase(time, T_ENTRY, T_ENTRY + 0.7)
+      // 왼쪽 여백을 따라 부드럽게 entry.md로 연결 (요청 말풍선을 가리지 않음)
+      const a0 = [agent[0] - 28, agent[1] - 12]
+      const b0 = [entry.x + 26, entry.y + entry.h]
+      drawWire(pen, a0, b0, 0.28, w0, rgba(TEAL, 0.48), 1.5, [4, 3])
+      spark(pen, a0, b0, 0.28, (time - T_ENTRY) / 1.1)
+      spark(pen, [entry.x + entry.w, entry.y + 42], [router.x, router.y + 42], 0, (time - T_ENTRY - 1.2) / 1.0)
+      spark(pen, [router.x + router.w, router.y + 46], [recOpen.x, recOpen.y + 46], 0, (time - T_MATCH - 0.5) / 1.1)
+    }
+
+    drawEntry(pen, time, view)
+    drawRouter(pen, time, view)
+    drawRuleFiles(pen, time, view)
+    drawDestinations(pen, time, view)
+
+    const busy = Math.max(lit(time, T_ENTRY, T_OPEN + 1.5), lit(time, T_GEN, T_SAVE + 1.8))
+    robot(pen, agent[0], agent[1], time, phase(time, 0.5, 1.2), busy, view, narrow ? 0.85 : 1)
+
+    const reqCome = phase(time, T_REQ, T_REQ + 0.6)
+    if (reqCome > 0) {
+      const rw = narrow ? 250 : 212
+      const rh = 30
+      const rx = reqPos[0] - rw / 2
+      const ry = reqPos[1] - rh / 2 + 6 * (1 - reqCome)
+      const reqGlow = lit(time, T_REQ, T_ENTRY + 0.6)
+      pen.save()
+      pen.globalAlpha = reqCome
+      if (reqGlow > 0) {
+        pen.fillStyle = rgba(MARK, 0.6 * reqGlow)
+        pen.beginPath()
+        pen.roundRect(rx - 4, ry - 4, rw + 8, rh + 8, 18)
+        pen.fill()
+      }
+      pen.fillStyle = rgba(INK, 0.96)
+      pen.beginPath()
+      pen.roundRect(rx, ry, rw, rh, 15)
+      pen.fill()
+      text(pen, view.L('요청: "분석 결과 표 저장"', 'Request: "Save analysis table"'), reqPos[0], ry + 19, 1, { size: 12, weight: 600, align: 'center', color: [255, 255, 255] })
+      pen.restore()
+    }
+  }
+
+  function caption(time, { L }) {
+    if (time < T_REQ) return L('진입 파일 entry.md는 10줄로 짧게 두고 규칙의 위치만 가리킨다.', 'The 10-line entry.md stays short and only points to the router table.')
+    if (time < T_SCAN) return L('"분석 결과 표 저장" 요청이 들어오면 에이전트는 먼저 entry.md를 읽고 색인으로 간다.', 'When asked to save an analysis table, the agent reads entry.md first and follows it to the router.')
+    if (time < T_OPEN) return L('에이전트는 두 열짜리 색인 rules/index.md에서 지금 할 일과 맞는 첫째 행만 찾는다.', 'The agent scans the two-column router rules/index.md and matches only the row for saving files.')
+    if (time < T_GEN) return L('맞는 행이 가리키는 rules/records.md 한 파일만 연다. 나머지 규칙 파일은 닫아 두어 맥락을 아낀다.', 'It opens only rules/records.md and leaves the other rule files closed to preserve context.')
+    if (time < T_SAVE) return L('records.md의 위치 표를 확인한 뒤 score.tsv를 바탕 화면에 두지 않고 지나간다.', 'Checking the path table in records.md, the agent skips the desktop.')
+    return L('결과 표 score.tsv를 Shared/projects/microglia-lps/results/ 폴더에 바로 저장한다.', 'It saves score.tsv directly into Shared/projects/microglia-lps/results/.')
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 678] : [722, 476]),
+    setup,
+    paint,
+    caption,
+    alt: ({ L }) =>
+      L(
+        '짧은 진입 파일 entry.md가 규칙 색인 rules/index.md를 가리킨다. 분석 결과 표 저장 요청이 들어오면 AI 에이전트가 색인의 첫째 행과 일치하는 rules/records.md만 열고 나머지 규칙 파일은 닫아 둔다. 에이전트는 score.tsv를 바탕 화면을 지나쳐 Shared/projects/microglia-lps/results/ 폴더에 저장한다.',
+        'A short entry.md points to the two-column router rules/index.md. On a save-table request, the AI agent matches one row, opens only rules/records.md while keeping other rules closed, and saves score.tsv to Shared/projects/microglia-lps/results/ instead of the desktop.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

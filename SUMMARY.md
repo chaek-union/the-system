@@ -5,11 +5,11 @@
 
 ## 1부. 파일로 적은 약속
 
-* [1장. 모델이 바뀌어도 남는 것](chapters/chapter1.md)
+* [1장. 모델 교체와 연구실의 규칙](chapters/chapter1.md)
 * [2장. 하루에 만드는 하네스](chapters/chapter2.md)
 * [3장. 낱말 열 개의 온톨로지](chapters/chapter3.md)
 * [4장. 에이전트가 멈출 곳](chapters/chapter4.md)
-* [5장. 확인한 것과 남길 것](chapters/chapter5.md)
+* [5장. 원자료 확인과 작업 기록](chapters/chapter5.md)
 
 ## 2부. 되풀이되는 일의 루프
 
@@ -31,7 +31,7 @@
 * [15장. 약속과 근거를 잇는 연구과제 위키](chapters/chapter15.md)
 * [16장. 설계안에서 나오는 슬라이드와 보고서](chapters/chapter16.md)
 * [17장. 학습 모듈과 학생 훈련](chapters/chapter17.md)
-* [18장. 연구실의 기록에서 공개 교과서로](chapters/chapter18.md)
+* [18장. 연구실 기록과 공개 교과서 집필](chapters/chapter18.md)
 
 ## 5부. 연구실이 함께 쓰는 체계
 
@@ -52,5 +52,4 @@
 ## 견본과 예
 
 * [견본 목록](templates/README.md)
-* [English templates](templates/en/README.md)
 * [가상의 신경면역학 연구실](examples/neuroimmune-lab/README.md)

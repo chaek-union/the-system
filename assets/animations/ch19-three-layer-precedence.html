@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>규칙의 세 층, 충돌 우선순위와 PR 해결</title>
+</head>
+<body>
+<noscript><img src="ch19-three-layer-precedence.png" alt="연구실 규칙, 개인 규칙, 작업의 사실 세 폴더가 충돌할 때 연구실 규칙을 적용하고 두 줄을 알린 뒤 PR로 해결하는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 19장. 규칙을 나누는 세 층 — 세 폴더 우선순위와 PR 해결.
+ *
+ * ~/lab-rules(연구실 규칙), ~/my-rules(개인 규칙), ~/research/microglia-lps(작업의 사실)
+ * 세 폴더가 나란히 놓인다. 개인 규칙(Desktop/today)과 연구실 규칙(Shared/results)이 충돌하면
+ * 에이전트는 연구실 규칙대로 저장하고 두 문장의 위치를 사람에게 알린다.
+ * 학생은 개인 충돌 줄을 정리하고 ~/lab-rules에 PR을 보내 함께 쓰도록 해결하며,
+ * 승인과 자료 규정은 어느 층에서도 느슨하게 바꾸지 못한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const SAGE = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = 'ui-monospace, Menlo, Consolas, monospace'
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 타임라인 (총 30초)
+  const TASK_AT = 5.0
+  const CONFLICT_AT = 7.4
+  const APPLY_AT = 11.4
+  const FLAG_AT = 14.4
+  const LOCK_AT = 17.6
+  const PR_AT = 20.6
+  const MERGE_AT = 25.4
+  const END = 30.0
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 730 : 476
+    P = {
+      W, H, narrow, font: view.font,
+      fLab: narrow ? { x: 12, y: 26, w: 326, h: 88 } : { x: 14, y: 34, w: 222, h: 178 },
+      fMy: narrow ? { x: 12, y: 128, w: 326, h: 88 } : { x: 250, y: 34, w: 222, h: 178 },
+      fWork: narrow ? { x: 12, y: 230, w: 326, h: 72 } : { x: 486, y: 34, w: 222, h: 178 },
+      agent: narrow ? { x: 12, y: 314, w: 326, h: 112 } : { x: 14, y: 230, w: 222, h: 232 },
+      notice: narrow ? { x: 12, y: 436, w: 326, h: 122 } : { x: 250, y: 230, w: 222, h: 232 },
+      pr: narrow ? { x: 12, y: 568, w: 326, h: 150 } : { x: 486, y: 230, w: 222, h: 232 },
+    }
+  }
+
+  /* ---- 도형 도구 ---- */
+
+  function txt(pen, x, y, str, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font, maxW } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    if (maxW) pen.fillText(str, x, y, maxW)
+    else pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function card(pen, x, y, w, h, r = 4, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function folderCard(pen, x, y, w, h, tabLabel, tabColor, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    // 폴더 탭
+    pen.font = `600 11px ${MONO}`
+    const tw = Math.min(w - 16, pen.measureText(tabLabel).width + 20)
+    pen.fillStyle = rgba(tabColor, 0.92)
+    pen.beginPath()
+    pen.roundRect(x, y - 16, tw, 20, [5, 5, 0, 0])
+    pen.fill()
+    txt(pen, x + 9, y - 3, tabLabel, 1, { size: 11, weight: 600, font: MONO, color: [255, 255, 255], maxW: tw - 14 })
+    // 본체
+    card(pen, x, y, w, h, [0, 5, 5, 5], 11)
+    pen.fillStyle = rgba(tabColor, 0.92)
+    pen.fillRect(x, y, w, 2.5)
+    pen.restore()
+  }
+
+  function pill(pen, x, y, str, bg, fg, alpha, size = 11) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = size + 8
+    pen.fillStyle = rgba(bg, 1)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.fillStyle = rgba(fg, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + h - 5)
+    pen.restore()
+    return w
+  }
+
+  function lockIcon(pen, x, y, color, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(color, 1)
+    pen.lineWidth = 1.6
+    pen.beginPath()
+    pen.arc(x + 5, y + 4, 3.2, Math.PI, 0)
+    pen.stroke()
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.roundRect(x + 1, y + 4.5, 8, 7, 1.5)
+    pen.fill()
+    pen.restore()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, s, time, busy, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.4 * Math.sin(1.8 * time))
+    pen.scale(s, s)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.44 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 39 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 1. 세 폴더 ---- */
+
+  function drawFolders(pen, time, view) {
+    const { L } = view
+    const { fLab, fMy, fWork } = P
+    const c1 = phase(time, 0.1, 0.9)
+    const c2 = phase(time, 1.3, 2.1)
+    const c3 = phase(time, 2.5, 3.3)
+    const conflict = lit(time, CONFLICT_AT, APPLY_AT + 1.8)
+    const lockFocus = lit(time, LOCK_AT, LOCK_AT + 2.4)
+    const merged = phase(time, MERGE_AT, MERGE_AT + 0.9)
+    const cleared = phase(time, PR_AT + 1.2, PR_AT + 2.0)
+
+    // 폴더 1: ~/lab-rules
+    if (c1 > 0) {
+      folderCard(pen, fLab.x, fLab.y, fLab.w, fLab.h, '~/lab-rules', TEAL, c1)
+      pen.save()
+      pen.globalAlpha = c1
+      const pad = 10
+      const iw = fLab.w - pad * 2
+      txt(pen, fLab.x + pad, fLab.y + 19, L('1층: 연구실 규칙 (공통 우선)', 'Layer 1: Lab rules (priority)'), 0.95, { size: 11, weight: 600, color: TEAL, maxW: iw })
+
+      // 결과 저장 규칙 줄
+      const r1Y = fLab.y + (P.narrow ? 26 : 32)
+      const r1H = P.narrow ? 25 : 44
+      const r1Hi = Math.max(conflict, lit(time, APPLY_AT, APPLY_AT + 1.8), lit(time, MERGE_AT, MERGE_AT + 1.8))
+      pen.fillStyle = r1Hi > 0 ? rgba(MARK, 0.42 * r1Hi + 0.08) : (merged > 0.5 ? rgba(SAGE, 0.12) : 'rgba(233,238,238,0.55)')
+      pen.beginPath()
+      pen.roundRect(fLab.x + pad, r1Y, iw, r1H, 4)
+      pen.fill()
+      pen.strokeStyle = r1Hi > 0 ? rgba(DEEP, 0.85) : rgba(TEAL, 0.35)
+      pen.lineWidth = r1Hi > 0 ? 1.3 : 0.8
+      pen.stroke()
+
+      const pathStr = merged > 0.5 ? 'Shared/results/YYYY-MM-DD' : 'Shared/results'
+      if (P.narrow) {
+        txt(pen, fLab.x + pad + 7, r1Y + 17, L('결과 표 → ', 'Results → ') + pathStr, 1, { size: 11, weight: 600, maxW: iw - 14 })
+      } else {
+        txt(pen, fLab.x + pad + 8, r1Y + 16, L('결과 표 저장 위치', 'Result tables path'), 0.78, { size: 11 })
+        txt(pen, fLab.x + pad + 8, r1Y + 34, pathStr, 1, { size: 11.5, weight: 600, font: MONO, color: merged > 0.5 ? SAGE : TEAL, maxW: iw - 16 })
+      }
+
+      // 승인과 자료 규정 (완화 불가)
+      const r2Y = r1Y + r1H + (P.narrow ? 5 : 8)
+      const r2H = P.narrow ? 24 : 42
+      pen.fillStyle = lockFocus > 0 ? rgba(MARK, 0.45 * lockFocus + 0.1) : rgba(CORAL, 0.09)
+      pen.beginPath()
+      pen.roundRect(fLab.x + pad, r2Y, iw, r2H, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(CORAL, 0.5 + 0.4 * lockFocus)
+      pen.lineWidth = lockFocus > 0 ? 1.4 : 0.9
+      pen.stroke()
+      lockIcon(pen, fLab.x + pad + 7, r2Y + (P.narrow ? 6 : 14), CORAL, 1)
+      if (P.narrow) {
+        txt(pen, fLab.x + pad + 21, r2Y + 16, L('승인과 자료 규정 완화 불가', 'Approval/data rules locked'), 1, { size: 11, weight: 600, color: CORAL, maxW: iw - 26 })
+      } else {
+        txt(pen, fLab.x + pad + 22, r2Y + 16, L('승인과 원자료 규정', 'Approval & raw data'), 1, { size: 11, weight: 600, color: CORAL })
+        txt(pen, fLab.x + pad + 22, r2Y + 33, L('어느 층에서도 완화 불가', 'Never loosened in any layer'), 0.88, { size: 11, maxW: iw - 28 })
+      }
+
+      if (!P.narrow) {
+        txt(pen, fLab.x + pad + 4, fLab.y + fLab.h - 14, L('고치는 법: PR → 박사후연구원', 'Edit via PR → Postdoc review'), 0.72, { size: 11, maxW: iw - 6 })
+      }
+      pen.restore()
+    }
+
+    // 폴더 2: ~/my-rules
+    if (c2 > 0) {
+      folderCard(pen, fMy.x, fMy.y, fMy.w, fMy.h, '~/my-rules', BLUE, c2)
+      pen.save()
+      pen.globalAlpha = c2
+      const pad = 10
+      const iw = fMy.w - pad * 2
+      txt(pen, fMy.x + pad, fMy.y + 19, L('2층: 개인 규칙 (본인 습관, 환경)', 'Layer 2: Personal rules'), 0.95, { size: 11, weight: 600, color: BLUE, maxW: iw })
+
+      // 충돌하는 개인 습관 줄
+      const r1Y = fMy.y + (P.narrow ? 26 : 32)
+      const r1H = P.narrow ? 25 : 44
+      pen.fillStyle = conflict > 0 ? rgba(MARK, 0.45 * conflict + 0.1) : (cleared > 0.5 ? 'rgba(233,238,238,0.35)' : rgba(CORAL, 0.08))
+      pen.beginPath()
+      pen.roundRect(fMy.x + pad, r1Y, iw, r1H, 4)
+      pen.fill()
+      pen.strokeStyle = conflict > 0 ? rgba(CORAL, 0.95) : rgba(cleared > 0.5 ? INK : CORAL, cleared > 0.5 ? 0.2 : 0.45)
+      pen.lineWidth = conflict > 0 ? 1.5 : 0.9
+      pen.stroke()
+
+      const habit = P.narrow ? L('결과 표 → Desktop/today', 'Results → Desktop/today') : 'Desktop/today'
+      if (P.narrow) {
+        txt(pen, fMy.x + pad + 7, r1Y + 17, habit, mix(1, 0.45, cleared), { size: 11, weight: 600, color: cleared > 0.5 ? INK : CORAL, maxW: iw - 66 })
+        if (cleared > 0.5) {
+          pen.font = `600 11px ${P.font}`
+          const sw = Math.min(iw - 66, pen.measureText(habit).width)
+          pen.strokeStyle = rgba(CORAL, 0.85)
+          pen.lineWidth = 1.3
+          pen.beginPath()
+          pen.moveTo(fMy.x + pad + 7, r1Y + 13)
+          pen.lineTo(fMy.x + pad + 7 + sw, r1Y + 13)
+          pen.stroke()
+          txt(pen, fMy.x + fMy.w - pad - 6, r1Y + 17, L('삭제 ✓', 'cleared ✓'), cleared, { size: 11, weight: 600, align: 'right', color: SAGE })
+        }
+      } else {
+        txt(pen, fMy.x + pad + 8, r1Y + 16, L('개인 습관 (충돌)', 'Personal habit (conflict)'), mix(0.85, 0.45, cleared), { size: 11, color: cleared > 0.5 ? INK : CORAL })
+        txt(pen, fMy.x + pad + 8, r1Y + 34, habit, mix(1, 0.4, cleared), { size: 11.5, weight: 600, font: MONO, color: cleared > 0.5 ? INK : CORAL })
+        if (cleared > 0.5) {
+          pen.font = `600 11.5px ${MONO}`
+          const sw = pen.measureText(habit).width
+          pen.strokeStyle = rgba(CORAL, 0.85)
+          pen.lineWidth = 1.5
+          pen.beginPath()
+          pen.moveTo(fMy.x + pad + 8, r1Y + 30)
+          pen.lineTo(fMy.x + pad + 8 + sw, r1Y + 30)
+          pen.stroke()
+          txt(pen, fMy.x + fMy.w - pad - 8, r1Y + 34, L('삭제 ✓', 'cleared ✓'), cleared, { size: 11, weight: 600, align: 'right', color: SAGE })
+        }
+      }
+
+      // 충돌하지 않는 개인 환경 줄
+      const r2Y = r1Y + r1H + (P.narrow ? 5 : 8)
+      const r2H = P.narrow ? 24 : 42
+      pen.fillStyle = 'rgba(233,238,238,0.5)'
+      pen.beginPath()
+      pen.roundRect(fMy.x + pad, r2Y, iw, r2H, 4)
+      pen.fill()
+      pen.strokeStyle = 'rgba(38,56,58,0.14)'
+      pen.lineWidth = 0.8
+      pen.stroke()
+      if (P.narrow) {
+        txt(pen, fMy.x + pad + 7, r2Y + 16, L('Python → ~/venv/bio (허용)', 'Python → ~/venv/bio (ok)'), 0.9, { size: 11, maxW: iw - 14 })
+      } else {
+        txt(pen, fMy.x + pad + 8, r2Y + 16, L('내 컴퓨터 환경 (비충돌)', 'Local env (allowed)'), 0.78, { size: 11 })
+        txt(pen, fMy.x + pad + 8, r2Y + 33, 'Python: ~/venv/bio', 0.95, { size: 11, font: MONO, color: BLUE })
+      }
+
+      if (!P.narrow) {
+        txt(pen, fMy.x + pad + 4, fMy.y + fMy.h - 14, L('첫 줄: ~/lab-rules 먼저 읽기', 'Line 1: read ~/lab-rules first'), 0.72, { size: 11, maxW: iw - 6 })
+      }
+      pen.restore()
+    }
+
+    // 폴더 3: ~/research/microglia-lps
+    if (c3 > 0) {
+      folderCard(pen, fWork.x, fWork.y, fWork.w, fWork.h, '~/research/microglia-lps', PURPLE, c3)
+      pen.save()
+      pen.globalAlpha = c3
+      const pad = 10
+      const iw = fWork.w - pad * 2
+      txt(pen, fWork.x + pad, fWork.y + 19, L('3층: 작업의 사실 (이 연구만)', 'Layer 3: Study facts'), 0.95, { size: 11, weight: 600, color: PURPLE, maxW: iw })
+
+      const r1Y = fWork.y + (P.narrow ? 26 : 32)
+      const r1H = P.narrow ? 36 : 44
+      const workAct = lit(time, TASK_AT + 0.5, CONFLICT_AT + 1.0)
+      pen.fillStyle = workAct > 0 ? rgba(MARK, 0.35 * workAct + 0.08) : rgba(PURPLE, 0.08)
+      pen.beginPath()
+      pen.roundRect(fWork.x + pad, r1Y, iw, r1H, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(PURPLE, 0.45)
+      pen.lineWidth = 0.9
+      pen.stroke()
+      if (P.narrow) {
+        txt(pen, fWork.x + pad + 7, r1Y + 15, L('제외 기준: < 10,000 reads, 급성 LPS 11쌍', 'Cutoff: < 10,000 reads, Acute LPS 11 pairs'), 0.95, { size: 11, weight: 600, maxW: iw - 14 })
+        txt(pen, fWork.x + pad + 7, r1Y + 30, L('이 연구의 값은 작업의 사실을 따름', 'Study-specific values follow this layer'), 0.8, { size: 11, maxW: iw - 14 })
+      } else {
+        txt(pen, fWork.x + pad + 8, r1Y + 16, L('이 연구의 제외 기준', 'Study exclusion cutoff'), 0.78, { size: 11 })
+        txt(pen, fWork.x + pad + 8, r1Y + 34, '< 10,000 reads', 1, { size: 11.5, weight: 600, font: MONO, color: PURPLE })
+        const r2Y = r1Y + r1H + 8
+        pen.fillStyle = 'rgba(233,238,238,0.5)'
+        pen.beginPath()
+        pen.roundRect(fWork.x + pad, r2Y, iw, 42, 4)
+        pen.fill()
+        txt(pen, fWork.x + pad + 8, r2Y + 16, L('설계안과 상태', 'Plan & status'), 0.78, { size: 11 })
+        txt(pen, fWork.x + pad + 8, r2Y + 33, L('급성 LPS 한배새끼 11쌍', 'Acute LPS 11 littermate pairs'), 0.92, { size: 11, maxW: iw - 14 })
+        txt(pen, fWork.x + pad + 4, fWork.y + fWork.h - 14, L('고치는 사람: 작업 담당자', 'Edited by: study owner'), 0.72, { size: 11 })
+      }
+      pen.restore()
+    }
+
+    // 충돌 표시선 (~/lab-rules <-> ~/my-rules)
+    if (conflict > 0.05) {
+      pen.save()
+      pen.globalAlpha = conflict
+      if (!P.narrow) {
+        const yMid = fLab.y + 54
+        pen.strokeStyle = rgba(CORAL, 0.95)
+        pen.lineWidth = 2.4
+        pen.setLineDash([4, 3])
+        pen.beginPath()
+        pen.moveTo(fLab.x + fLab.w - 8, yMid)
+        pen.lineTo(fMy.x + 8, yMid)
+        pen.stroke()
+        pen.setLineDash([])
+        pill(pen, (fLab.x + fLab.w + fMy.x) / 2 - 26, yMid - 24, L('충돌!', 'Conflict!'), CORAL, [255, 255, 255], 1, 11)
+      } else {
+        pill(pen, fMy.x + fMy.w - 66, fMy.y - 16, L('충돌!', 'Conflict!'), CORAL, [255, 255, 255], 1, 11)
+      }
+      pen.restore()
+    }
+  }
+
+  /* ---- 2. 에이전트 실행 & 저장 ---- */
+
+  function drawAgentAction(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.agent
+    const come = phase(time, TASK_AT - 0.5, TASK_AT + 0.3)
+    if (come <= 0) return
+
+    const busy = Math.max(lit(time, TASK_AT, APPLY_AT + 1.5), lit(time, FLAG_AT, FLAG_AT + 1.8))
+    const saved = phase(time, APPLY_AT, APPLY_AT + 0.9)
+    const merged = phase(time, MERGE_AT, MERGE_AT + 0.9)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 11)
+
+    if (P.narrow) {
+      robot(pen, x + 42, y + 50, 0.66, time, busy, come)
+      txt(pen, x + 42, y + 84, L('AI 에이전트', 'AI agent'), 0.9, { size: 11, weight: 600, align: 'center' })
+      txt(pen, x + 86, y + 24, L('요청: "LPS 결과 표 저장"', 'Task: "Save LPS result table"'), 1, { size: 11.5, weight: 600, maxW: w - 96 })
+      if (saved > 0) {
+        pen.fillStyle = rgba(SAGE, 0.14 * saved)
+        pen.beginPath()
+        pen.roundRect(x + 86, y + 36, w - 96, 36, 4)
+        pen.fill()
+        pen.strokeStyle = rgba(SAGE, 0.7 * saved)
+        pen.lineWidth = 1.1
+        pen.stroke()
+        txt(pen, x + 94, y + 52, merged > 0.5 ? 'Shared/results/2026-11-18/' : 'Shared/results/lps.tsv', saved, { size: 11, weight: 600, font: MONO, color: TEAL, maxW: w - 112 })
+        txt(pen, x + 94, y + 66, L('✓ 연구실 규칙 우선 적용', '✓ Lab rule applied first'), saved, { size: 11, color: SAGE })
+      }
+      txt(pen, x + 86, y + 92, L('Desktop/today → 저장 안 함', 'Desktop/today → skipped'), saved * 0.72, { size: 11, color: CORAL, maxW: w - 96 })
+    } else {
+      txt(pen, x + 12, y + 22, L('요청: "LPS 결과 표 저장"', 'Task: "Save LPS table"'), 1, { size: 11.5, weight: 600, color: TEAL, maxW: w - 24 })
+      robot(pen, x + w / 2, y + 72, 0.78, time, busy, come)
+      txt(pen, x + w / 2, y + 114, L('AI 에이전트', 'AI agent'), 0.92, { size: 11, weight: 600, align: 'center' })
+
+      // 저장 결과 박스
+      const sy = y + 128
+      if (saved > 0) {
+        const activeSave = lit(time, APPLY_AT, APPLY_AT + 2.0)
+        pen.fillStyle = activeSave > 0 ? rgba(MARK, 0.35 * activeSave + 0.1) : rgba(SAGE, 0.13 * saved)
+        pen.beginPath()
+        pen.roundRect(x + 12, sy, w - 24, 54, 4)
+        pen.fill()
+        pen.strokeStyle = rgba(SAGE, 0.75 * saved)
+        pen.lineWidth = 1.2
+        pen.stroke()
+        txt(pen, x + 20, sy + 18, L('✓ 연구실 규칙 적용', '✓ Lab rule applied'), saved, { size: 11, weight: 600, color: TEAL })
+        txt(pen, x + 20, sy + 38, merged > 0.5 ? 'Shared/results/2026-11-18/' : 'Shared/results/lps.tsv', saved, { size: 11, weight: 600, font: MONO, color: INK, maxW: w - 36 })
+      }
+      if (saved > 0.3) {
+        const gy = sy + 64
+        pen.fillStyle = 'rgba(233,238,238,0.55)'
+        pen.beginPath()
+        pen.roundRect(x + 12, gy, w - 24, 28, 4)
+        pen.fill()
+        txt(pen, x + 20, gy + 18, L('✕ Desktop/today 건너뜀', '✕ Desktop/today skipped'), saved * 0.78, { size: 11, color: CORAL, maxW: w - 36 })
+      }
+    }
+    pen.restore()
+  }
+
+  /* ---- 3. 사람에게 두 줄 알림 + 승인 규정 잠금 ---- */
+
+  function drawNotice(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.notice
+    const come = phase(time, FLAG_AT - 0.4, FLAG_AT + 0.4)
+    if (come <= 0) return
+
+    const active = lit(time, FLAG_AT, FLAG_AT + 2.2)
+    const lockA = phase(time, LOCK_AT, LOCK_AT + 0.6)
+    const lockHi = lit(time, LOCK_AT, LOCK_AT + 2.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 11)
+    if (active > 0) {
+      pen.fillStyle = rgba(MARK, 0.2 * active)
+      pen.beginPath()
+      pen.roundRect(x + 2, y + 2, w - 4, h - 4, 3)
+      pen.fill()
+    }
+
+    txt(pen, x + 12, y + 21, L('사람에게 두 문장 알림', 'Conflict notice to user'), 1, { size: 11.5, weight: 600, color: TEAL, maxW: w - 24 })
+
+    const b1Y = y + (P.narrow ? 28 : 34)
+    const bH = P.narrow ? 24 : 52
+    // 적용 줄
+    pen.fillStyle = rgba(TEAL, 0.09)
+    pen.beginPath()
+    pen.roundRect(x + 10, b1Y, w - 20, bH, 4)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.45)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    if (P.narrow) {
+      txt(pen, x + 17, b1Y + 16, L('적용: ~/lab-rules → Shared/results', 'Applied: ~/lab-rules → Shared/results'), 1, { size: 11, weight: 600, color: TEAL, maxW: w - 34 })
+    } else {
+      txt(pen, x + 17, b1Y + 18, L('적용한 줄 (~/lab-rules)', 'Applied (~/lab-rules)'), 1, { size: 11, weight: 600, color: TEAL })
+      txt(pen, x + 17, b1Y + 38, 'Shared/results', 0.95, { size: 11.5, weight: 600, font: MONO, color: INK })
+    }
+
+    // 충돌 줄
+    const b2Y = b1Y + bH + (P.narrow ? 5 : 9)
+    pen.fillStyle = rgba(CORAL, 0.09)
+    pen.beginPath()
+    pen.roundRect(x + 10, b2Y, w - 20, bH, 4)
+    pen.fill()
+    pen.strokeStyle = rgba(CORAL, 0.5)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    if (P.narrow) {
+      txt(pen, x + 17, b2Y + 16, L('충돌: ~/my-rules → Desktop/today', 'Conflict: ~/my-rules → Desktop/today'), 1, { size: 11, weight: 600, color: CORAL, maxW: w - 34 })
+    } else {
+      txt(pen, x + 17, b2Y + 18, L('충돌한 줄 (~/my-rules)', 'Conflicting (~/my-rules)'), 1, { size: 11, weight: 600, color: CORAL })
+      txt(pen, x + 17, b2Y + 38, 'Desktop/today', 0.95, { size: 11.5, weight: 600, font: MONO, color: CORAL })
+    }
+
+    // 승인과 자료 규정 잠금 띠
+    if (lockA > 0) {
+      const ly = b2Y + bH + (P.narrow ? 6 : 14)
+      const lh = y + h - ly - 10
+      pen.save()
+      pen.globalAlpha = lockA
+      pen.fillStyle = lockHi > 0 ? rgba(MARK, 0.42 * lockHi + 0.12) : rgba(CORAL, 0.12)
+      pen.beginPath()
+      pen.roundRect(x + 10, ly, w - 20, lh, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(CORAL, 0.7)
+      pen.lineWidth = 1.1
+      pen.stroke()
+      lockIcon(pen, x + 16, ly + (lh - 12) / 2, CORAL, 1)
+      if (P.narrow) {
+        txt(pen, x + 31, ly + lh / 2 + 4, L('승인과 자료 규정은 어느 층에서도 완화 불가', 'Approval & data rules never loosened'), 1, { size: 11, weight: 600, color: CORAL, maxW: w - 44 })
+      } else {
+        txt(pen, x + 32, ly + 22, L('예외 없는 불변 경계', 'Non-negotiable floor'), 1, { size: 11, weight: 600, color: CORAL })
+        txt(pen, x + 32, ly + 40, L('승인과 자료 규정 완화 불가', 'Approval/data rules locked'), 0.92, { size: 11, maxW: w - 46 })
+      }
+      pen.restore()
+    }
+    pen.restore()
+  }
+
+  /* ---- 4. ~/lab-rules PR 해결 ---- */
+
+  function drawPR(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.pr
+    const come = phase(time, PR_AT - 0.4, PR_AT + 0.5)
+    if (come <= 0) return
+
+    const merged = phase(time, MERGE_AT, MERGE_AT + 0.8)
+    const active = lit(time, PR_AT, PR_AT + 2.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 11)
+    if (active > 0) {
+      pen.fillStyle = rgba(MARK, 0.2 * active)
+      pen.beginPath()
+      pen.roundRect(x + 2, y + 2, w - 4, h - 4, 3)
+      pen.fill()
+    }
+
+    txt(pen, x + 12, y + 21, 'PR → ~/lab-rules', 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+
+    const rows = [
+      [L('겪은 일', 'Incident'), L('결과 표 저장 위치 충돌', 'Result table path conflict')],
+      [L('바꾼 것', 'Change'), L('날짜별 하위 폴더 추가', 'Add date subfolder rule')],
+      [L('시험', 'Test'), L('새 세션 저장 위치 확인', 'Checked in fresh session')],
+      [L('제외', 'Omitted'), L('개인 경로, 이름 제거', 'No local paths or names')],
+    ]
+
+    if (P.narrow) {
+      rows.forEach(([k, v], i) => {
+        const ry = y + 36 + i * 20
+        txt(pen, x + 12, ry, k, 1, { size: 11, weight: 600, color: TEAL })
+        txt(pen, x + 64, ry, v, 0.92, { size: 11, maxW: w - 76 })
+      })
+      if (merged > 0) {
+        pill(pen, x + 10, y + h - 30, L('✓ 박사후연구원 병합, 승인 규정 유지', '✓ Postdoc merged, approval locked'), SAGE, [255, 255, 255], merged, 11)
+      }
+    } else {
+      rows.forEach(([k, v], i) => {
+        const ry = y + 40 + i * 33
+        const ra = phase(time, PR_AT + 0.35 * i, PR_AT + 0.35 * i + 0.45)
+        if (ra <= 0) return
+        pen.fillStyle = 'rgba(233,238,238,0.55)'
+        pen.beginPath()
+        pen.roundRect(x + 10, ry - 12, w - 20, 26, 3)
+        pen.fill()
+        txt(pen, x + 16, ry + 5, k, ra, { size: 11, weight: 600, color: TEAL })
+        txt(pen, x + 64, ry + 5, v, ra * 0.95, { size: 11, maxW: w - 80 })
+      })
+      if (merged > 0) {
+        const my = y + h - 46
+        pen.fillStyle = rgba(SAGE, 0.16 * merged)
+        pen.beginPath()
+        pen.roundRect(x + 10, my, w - 20, 36, 4)
+        pen.fill()
+        pen.strokeStyle = rgba(SAGE, 0.8 * merged)
+        pen.lineWidth = 1.2
+        pen.stroke()
+        txt(pen, x + w / 2, my + 16, L('✓ 박사후연구원 병합 완료', '✓ Merged by postdoc'), merged, { size: 11, weight: 600, align: 'center', color: TEAL })
+        txt(pen, x + w / 2, my + 31, L('승인과 자료 규정 유지', 'Approval/data rules intact'), merged * 0.9, { size: 11, align: 'center', color: INK })
+      }
+    }
+
+    // 병합 시 ~/lab-rules로 돌아가는 곡선 화살표 (wide)
+    if (!P.narrow && merged > 0.05) {
+      const { fLab } = P
+      const sx = x + w / 2
+      const sy = y
+      const ex = fLab.x + fLab.w - 28
+      const ey = fLab.y + fLab.h
+      pen.save()
+      pen.strokeStyle = rgba(SAGE, 0.8 * merged)
+      pen.lineWidth = 2
+      pen.setLineDash([6, 4])
+      pen.beginPath()
+      pen.moveTo(sx, sy)
+      pen.bezierCurveTo(sx, sy - 24, ex + 80, ey + 24, ex, ey)
+      pen.stroke()
+      pen.setLineDash([])
+      // 위쪽 화살촉
+      pen.fillStyle = rgba(SAGE, 0.95 * merged)
+      pen.beginPath()
+      pen.moveTo(ex, ey)
+      pen.lineTo(ex - 5, ey + 7)
+      pen.lineTo(ex + 5, ey + 7)
+      pen.closePath()
+      pen.fill()
+      pen.restore()
+    }
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawFolders(pen, time, view)
+    drawAgentAction(pen, time, view)
+    drawNotice(pen, time, view)
+    drawPR(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 730] : [722, 476]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < TASK_AT) return L('규칙은 연구실 규칙(~/lab-rules), 개인 규칙(~/my-rules), 작업의 사실(~/research/microglia-lps) 세 폴더로 나뉜다.', 'Rules live in three folders: lab rules (~/lab-rules), personal rules (~/my-rules), and study facts (~/research/microglia-lps).')
+      if (time < CONFLICT_AT) return L('학생이 급성 LPS 결과 표를 저장해 달라고 요청하자 에이전트가 세 폴더의 규칙을 차례로 읽는다.', 'When a student asks to save an LPS result table, the agent checks all three folders.')
+      if (time < APPLY_AT) return L('연구실 규칙의 Shared/results와 개인 규칙의 Desktop/today가 서로 충돌한다.', 'The lab rule Shared/results conflicts with the personal habit Desktop/today.')
+      if (time < FLAG_AT) return L('두 규칙이 부딪치면 에이전트는 연구실 규칙을 먼저 따라 Shared/results에 저장한다.', 'On conflict, the agent follows the lab rule first and writes to Shared/results.')
+      if (time < LOCK_AT) return L('저장한 뒤 에이전트는 적용한 문장과 충돌한 문장의 위치를 나란히 사람에게 알린다.', 'After saving, the agent reports both the applied line and the conflicting line to the user.')
+      if (time < PR_AT) return L('작업의 사실이 연구별 값은 앞서더라도 승인과 자료 규정만은 어느 층에서도 느슨하게 바꾸지 못한다.', 'Study facts set project thresholds, yet approval and raw-data rules can never be loosened in any layer.')
+      if (time < MERGE_AT) return L('알림을 본 학생은 개인 충돌 줄을 지우고 겪은 일, 바꾼 것, 시험, 제외한 항목을 채워 ~/lab-rules에 PR을 보낸다.', 'The student removes the conflicting local line and submits a four-field PR to ~/lab-rules.')
+      return L('박사후연구원이 PR을 병합하면서 날짜별 하위 폴더 규칙이 연구실 규칙에 들어가고 승인과 자료 규정은 그대로 유지된다.', 'After postdoc review merges the PR, the date-subfolder rule enters ~/lab-rules while approval and data rules stay locked.')
+    },
+    alt: ({ L }) =>
+      L(
+        '연구실 규칙, 개인 규칙, 작업의 사실 세 폴더가 나란히 놓인다. 개인 규칙 Desktop/today와 연구실 규칙 Shared/results가 충돌하면 에이전트가 Shared/results에 저장하고 두 문장을 알린다. 학생이 개인 줄을 지우고 ~/lab-rules에 PR을 보내 병합하며 승인과 자료 규정은 완화되지 않는다.',
+        'Three folders (~/lab-rules, ~/my-rules, ~/research/microglia-lps) sit side by side. When Desktop/today conflicts with Shared/results, the agent saves to Shared/results, flags both lines, and the student resolves it with a PR to ~/lab-rules while approval and data rules stay locked.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

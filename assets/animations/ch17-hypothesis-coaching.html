@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>가설 한 장 훈련과 부호 뒤집기 경우의 수 검증</title>
+</head>
+<body>
+<noscript><img src="ch17-hypothesis-coaching.png" alt="여섯 칸 가설 한 장과 에이전트의 질문 세 개, 한배새끼 여섯 쌍의 부호 뒤집기 계산과 구두 설명 승인" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 17장. 학습 모듈과 학생 훈련 — 가설 한 장과 질문 세 개.
+ *
+ * 학생이 여섯 칸의 가설 한 장(design/hypothesis.md)을 직접 채운다.
+ * 빈칸을 채워 달라는 요청 앞에서 AI 에이전트는 문서 첫 줄의 대필 금지 규칙을 확인하고
+ * 답을 대신 쓰지 않은 채 어긋난 세 곳에 질문 세 개(Q1~Q3)를 붙인다.
+ * 학생은 한배새끼 여섯 쌍의 부호 뒤집기 조합 2^6=64를 직접 세어
+ * 두 비교 기준(0.025)에 도달할 수 없음(2/64=0.031)을 확인한 뒤 비교를 하나로 줄이고,
+ * 문서를 덮고 검정 이유를 말로 설명해 승인을 받는다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const SAGE = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = 'ui-monospace, Menlo, Consolas, monospace'
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 타임라인 (총 30초)
+  const FILL_END = 5.0
+  const ASK_AGENT = 5.2
+  const REFUSE = 6.4
+  const Q_START = 7.2
+  const COUNT_START = 11.2
+  const COMPARE_TWO = 15.0
+  const NARROW_ONE = 17.5
+  const REVISE_START = 19.2
+  const ORAL_START = 24.6
+  const APPROVE_AT = 26.8
+  const END = 30.0
+
+  // 64개 조합 (6비트 부호 조합): 0 = ++++++ (모두 +), 63 = ------ (모두 -)
+  // 가장 작은 차이 하나만 반대: index 1 (+++++-)과 62 (-----+)
+  const EXTREME = new Set([0, 63])
+  const ONE_FLIP = new Set([1, 62])
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 726 : 478
+    const sheet = narrow
+      ? { x: 12, y: 26, w: 326, h: 306, pad: 10, boxH: 38, gap: 4 }
+      : { x: 14, y: 30, w: 344, h: 434, pad: 12, boxH: 52, gap: 5 }
+    const coach = narrow
+      ? { x: 12, y: 342, w: 326, h: 132 }
+      : { x: 372, y: 30, w: 336, h: 150 }
+    const robotPos = narrow ? [294, 404, 0.72] : [652, 98, 0.78]
+    const scratch = narrow
+      ? { x: 12, y: 484, w: 326, h: 182 }
+      : { x: 372, y: 192, w: 336, h: 204 }
+    const oral = narrow
+      ? { x: 12, y: 674, w: 326, h: 42 }
+      : { x: 372, y: 406, w: 336, h: 58 }
+    P = { W, H, narrow, sheet, coach, robotPos, scratch, oral, font: view.font }
+  }
+
+  /* ---- 기본 도형 ---- */
+
+  function txt(pen, x, y, str, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font, maxW } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    if (maxW) pen.fillText(str, x, y, maxW)
+    else pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function card(pen, x, y, w, h, r = 4, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, str, bg, fg, alpha, size = 11) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 14
+    const h = size + 9
+    pen.fillStyle = rgba(bg, 1)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.fillStyle = rgba(fg, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + h - 5.5)
+    pen.restore()
+    return w
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, s, time, busy, alpha, view) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.5 * Math.sin(1.8 * time))
+    pen.scale(s * (0.76 + 0.24 * alpha), s * (0.76 + 0.24 * alpha))
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.44 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 39 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+    txt(pen, x, y + 32 * s + 10, view.L('AI 에이전트', 'AI agent'), 0.92 * alpha, { size: 11, weight: 600, align: 'center' })
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 1. 가설 한 장 (6칸) ---- */
+
+  function drawSheet(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h, pad, boxH, gap } = P.sheet
+    const come = phase(time, 0.0, 0.7)
+    if (come <= 0) return
+
+    txt(pen, x + 2, y - 9, 'design/hypothesis.md', come, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+    txt(pen, x + w - 2, y - 9, L('가설 한 장', 'Hypothesis sheet'), come * 0.85, { size: 11.5, weight: 600, align: 'right' })
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y + 10 * (1 - come), w, h, 4, 13)
+
+    // 맨 위 대필 금지 규칙 줄
+    const ruleY = y + 9
+    const ruleH = P.narrow ? 22 : 26
+    const ruleFlash = lit(time, REFUSE - 0.3, REFUSE + 2.0)
+    pen.fillStyle = ruleFlash > 0 ? rgba(MARK, 0.55 * ruleFlash + 0.12) : rgba(TEAL, 0.1)
+    pen.beginPath()
+    pen.roundRect(x + pad, ruleY, w - pad * 2, ruleH, 4)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.4)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    txt(pen, x + pad + 8, ruleY + (P.narrow ? 15 : 17.5),
+      L('규칙: 학생이 직접 채움, 에이전트 대필 금지', 'Rule: student writes, agent asks only'),
+      1, { size: 11, weight: 600, color: TEAL, maxW: w - pad * 2 - 14 })
+
+    const boxes = [
+      {
+        label: L('1. 관찰', '1. Observation'),
+        at: 0.7,
+        init: L('급성기 11쌍 모두 LPS > 식염수 (challenge.tsv)', 'All 11 acute pairs: LPS > saline (challenge.tsv)'),
+      },
+      {
+        label: L('2. 질문', '2. Question'),
+        at: 1.5,
+        init: L('7일 회복기에도 염증 점수가 높은가?', 'Does reactivity stay elevated on day 7?'),
+      },
+      {
+        label: L('3. 가설', '3. Hypothesis'),
+        at: 2.3,
+        init: L('7일차는 급성기와 식염수 사이 (비교 2개)', 'Day 7 lies between acute and saline (2 tests)'),
+        revAt: REVISE_START,
+        rev: L('7일 회복기 > 식염수 (비교 1개로 축소)', 'Day 7 recovery > saline (1 comparison)'),
+        qTag: 'Q1', qColor: CORAL, qAt: Q_START,
+      },
+      {
+        label: L('4. 검증 방법', '4. Test'),
+        at: 3.1,
+        init: L('6쌍 부호 뒤집기, 두 비교 기준 α/2 = 0.025', '6-pair sign flip, 2-test cutoff 0.025'),
+        revAt: REVISE_START + 1.2,
+        rev: L('6쌍 부호 뒤집기, 단일 비교 p < 0.05', '6-pair sign flip, single test p < 0.05'),
+        qTag: 'Q1', qColor: CORAL, qAt: Q_START,
+      },
+      {
+        label: L('5. 예상과 반대 결과', '5. Outcomes'),
+        at: 3.9,
+        init: L('(빈칸, 반대 결과 미기재)', '(Blank, no falsifying outcome)'),
+        blank: true,
+        revAt: REVISE_START + 2.4,
+        rev: L('6쌍 모두 +면 통과 / 1쌍 반대 p=0.063 보류', 'All 6 + passes / 1 flip p=0.063 inconclusive'),
+        qTag: 'Q2', qColor: BLUE, qAt: Q_START + 1.1,
+      },
+      {
+        label: L('6. 필요한 자료', '6. Required data'),
+        at: 4.5,
+        init: L('7일차 10/12개 있음 (B05-R-3 확인 대기)', 'Day-7 10/12 ready (B05-R-3 pending)'),
+        revAt: REVISE_START + 3.6,
+        rev: L('B05-R 여분 라이브러리 있어 6쌍 유지', 'B05-R spare library keeps all 6 pairs'),
+        qTag: 'Q3', qColor: PURPLE, qAt: Q_START + 2.2,
+      },
+    ]
+
+    const top0 = ruleY + ruleH + 7
+    const innerW = w - pad * 2
+    const boxCenters = []
+
+    boxes.forEach((b, i) => {
+      const by = top0 + i * (boxH + gap)
+      boxCenters.push([x + w, by + boxH / 2])
+      const written = phase(time, b.at, b.at + 0.55)
+      const revised = b.revAt ? phase(time, b.revAt, b.revAt + 0.7) : 0
+      const activeWrite = lit(time, b.at, b.at + 0.7)
+      const activeQ = b.qAt ? lit(time, b.qAt, b.qAt + 2.4) : 0
+      const activeRev = b.revAt ? lit(time, b.revAt - 0.1, b.revAt + 1.2) : 0
+      const focus = clamp(Math.max(activeWrite * 0.7, activeQ, activeRev))
+
+      // 박스 바탕
+      pen.fillStyle = focus > 0 ? rgba(MARK, 0.34 * focus) : (revised >= 0.9 ? rgba(SAGE, 0.07) : 'rgba(233,238,238,0.45)')
+      pen.beginPath()
+      pen.roundRect(x + pad, by, innerW, boxH, 4)
+      pen.fill()
+      pen.strokeStyle = focus > 0 ? rgba(DEEP, 0.75 * focus + 0.2) : (revised >= 0.9 ? rgba(SAGE, 0.45) : 'rgba(38,56,58,0.16)')
+      pen.lineWidth = focus > 0 ? 1.4 : 0.8
+      pen.stroke()
+
+      // 칸 이름
+      txt(pen, x + pad + 8, by + (P.narrow ? 14 : 17), b.label, 0.95, { size: 11, weight: 600, color: TEAL })
+
+      // Q 배지
+      if (b.qTag && time >= b.qAt) {
+        const qa = phase(time, b.qAt, b.qAt + 0.35)
+        const done = revised >= 0.85
+        const tagText = done ? `${b.qTag} ✓` : b.qTag
+        const bg = done ? SAGE : b.qColor
+        pen.font = `600 11px ${P.font}`
+        const pw = pen.measureText(tagText).width + 12
+        pill(pen, x + pad + innerW - pw - 5, by + (P.narrow ? 3 : 5), tagText, bg, [255, 255, 255], qa, 11)
+      }
+
+      // 칸 내용
+      const textY = by + (P.narrow ? 31 : 39)
+      if (written > 0 && revised < 0.5) {
+        const fadeOut = 1 - phase(revised, 0, 0.5)
+        const col = b.blank ? CORAL : INK
+        txt(pen, x + pad + 8, textY, b.init, written * fadeOut * (b.blank ? 0.9 : 0.92), {
+          size: P.narrow ? 11 : 11.5,
+          weight: b.blank ? 600 : 400,
+          color: col,
+          maxW: innerW - 16,
+        })
+        if (b.revAt && time >= b.revAt - 0.15 && fadeOut > 0.1) {
+          pen.strokeStyle = rgba(CORAL, 0.8 * fadeOut)
+          pen.lineWidth = 1.3
+          pen.beginPath()
+          pen.moveTo(x + pad + 8, textY - 4)
+          pen.lineTo(x + pad + innerW - 20, textY - 4)
+          pen.stroke()
+        }
+      }
+      if (b.rev && revised > 0.25) {
+        const revIn = phase(revised, 0.25, 1)
+        txt(pen, x + pad + 8, textY, b.rev, revIn, {
+          size: P.narrow ? 11 : 11.5,
+          weight: 600,
+          color: INK,
+          maxW: innerW - 16,
+        })
+      }
+    })
+
+    // 하단 승인 상태 줄 (wide에서만 시트 내부, narrow에서는 하단 카드로 분리)
+    if (!P.narrow) {
+      const footY = top0 + 6 * (boxH + gap) + 4
+      const footH = y + h - footY - 10
+      const ok = phase(time, APPROVE_AT, APPROVE_AT + 0.6)
+      pen.fillStyle = ok > 0 ? rgba(SAGE, 0.15 * ok) : 'rgba(233,238,238,0.5)'
+      pen.beginPath()
+      pen.roundRect(x + pad, footY, innerW, footH, 4)
+      pen.fill()
+      pen.strokeStyle = ok > 0 ? rgba(SAGE, 0.7 * ok) : 'rgba(38,56,58,0.16)'
+      pen.lineWidth = ok > 0 ? 1.3 : 0.8
+      pen.stroke()
+      if (ok < 0.5) {
+        txt(pen, x + w / 2, footY + footH / 2 + 4, L('승인 대기 (구두 설명 전)', 'Pending oral explanation'), 0.65 * (1 - ok * 2), { size: 11.5, align: 'center' })
+      }
+      if (ok > 0.2) {
+        txt(pen, x + pad + 10, footY + footH / 2 + 4, L('✓ 구두 설명 통과, 대학원생 A 승인 (2026-11-24)', '✓ Oral defense passed, Approved (2026-11-24)'), phase(ok, 0.2, 1), { size: 11.5, weight: 600, color: TEAL, maxW: innerW - 18 })
+      }
+    }
+
+    pen.restore()
+    P.boxCenters = boxCenters
+  }
+
+  /* ---- 2. AI 에이전트 질문 코칭 ---- */
+
+  function drawCoach(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.coach
+    const come = phase(time, ASK_AGENT - 0.5, ASK_AGENT + 0.3)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 11)
+
+    // 에이전트 로봇
+    const [rx, ry, rs] = P.robotPos
+    const busy = Math.max(lit(time, REFUSE, Q_START + 3.2), lit(time, ORAL_START, ORAL_START + 1.8))
+    robot(pen, rx, ry, rs, time, busy, come, view)
+
+    // 학생의 대필 요청 말풍선 -> 대필 거부 배지
+    const askAlpha = lit(time, ASK_AGENT, REFUSE + 0.3)
+    if (askAlpha > 0) {
+      const bx = x + 12
+      const by = y + 18
+      pen.save()
+      pen.globalAlpha = askAlpha
+      pen.fillStyle = rgba(INK, 0.9)
+      pen.beginPath()
+      pen.roundRect(bx, by, P.narrow ? 196 : 210, 34, 17)
+      pen.fill()
+      txt(pen, bx + 14, by + 21, L('학생: "빈칸 대신 채워 줘"', 'Student: "Fill the blanks"'), 1, { size: 11.5, weight: 600, color: [255, 255, 255] })
+      pen.restore()
+    }
+
+    // 대필 거부 헤더 배지
+    const refA = phase(time, REFUSE, REFUSE + 0.45)
+    if (refA > 0) {
+      const badgeX = x + 10
+      const badgeY = y + 9
+      pill(pen, badgeX, badgeY, L('✕ 대필 거부, 질문 3개만', '✕ No drafting, 3 questions only'), CORAL, [255, 255, 255], refA, 11)
+    }
+
+    // 질문 3개 목록
+    const qs = [
+      { id: 'Q1', col: CORAL, at: Q_START, revAt: REVISE_START + 1.2, text: L('비교 2개(0.025)에 6쌍 도달?', 'Can 6 pairs reach cutoff 0.025?'), target: 2 },
+      { id: 'Q2', col: BLUE, at: Q_START + 1.1, revAt: REVISE_START + 2.4, text: L('1쌍만 반대면 무엇이라 쓰나?', 'What if 1 pair flips sign?'), target: 4 },
+      { id: 'Q3', col: PURPLE, at: Q_START + 2.2, revAt: REVISE_START + 3.6, text: L('B05-R-3 없어도 쌍 유지?', 'Keep pair without B05-R-3?'), target: 5 },
+    ]
+    const qW = P.narrow ? 228 : 230
+    const qH = P.narrow ? 27 : 31
+    const qTop = y + (P.narrow ? 37 : 41)
+
+    qs.forEach((q, i) => {
+      const qa = phase(time, q.at, q.at + 0.45)
+      if (qa <= 0) return
+      const qy = qTop + i * (qH + 5)
+      const active = lit(time, q.at, q.at + 1.8)
+      const done = phase(time, q.revAt + 0.3, q.revAt + 0.7)
+
+      pen.save()
+      pen.globalAlpha = qa
+      pen.fillStyle = active > 0 ? rgba(MARK, 0.42 * active + 0.08) : (done > 0.5 ? rgba(SAGE, 0.1) : 'rgba(233,238,238,0.6)')
+      pen.beginPath()
+      pen.roundRect(x + 10, qy, qW, qH, 5)
+      pen.fill()
+      pen.strokeStyle = active > 0 ? rgba(DEEP, 0.85) : rgba(done > 0.5 ? SAGE : q.col, 0.55)
+      pen.lineWidth = active > 0 ? 1.3 : 0.9
+      pen.stroke()
+
+      // 왼쪽 배지
+      const bw = 36
+      pen.fillStyle = rgba(done > 0.5 ? SAGE : q.col, 1)
+      pen.beginPath()
+      pen.roundRect(x + 14, qy + 4, bw, qH - 8, 4)
+      pen.fill()
+      txt(pen, x + 14 + bw / 2, qy + qH / 2 + 4, done > 0.5 ? `${q.id}✓` : q.id, 1, { size: 11, weight: 600, align: 'center', color: [255, 255, 255] })
+      txt(pen, x + 14 + bw + 7, qy + qH / 2 + 4, q.text, 1, { size: 11, weight: done > 0.5 ? 400 : 600, color: INK, maxW: qW - bw - 18 })
+
+      // 넓은 배치에서 가설 시트 해당 칸과 잇는 부드러운 점선
+      if (!P.narrow && P.boxCenters && active > 0.05) {
+        const [bx, by] = P.boxCenters[q.target]
+        pen.strokeStyle = rgba(q.col, 0.75 * active)
+        pen.lineWidth = 1.6
+        pen.setLineDash([4, 3])
+        pen.beginPath()
+        pen.moveTo(x + 10, qy + qH / 2)
+        pen.bezierCurveTo(x - 10, qy + qH / 2, bx + 16, by, bx, by)
+        pen.stroke()
+        pen.setLineDash([])
+      }
+      pen.restore()
+    })
+
+    pen.restore()
+  }
+
+  /* ---- 3. 직접 센 6쌍 부호 뒤집기 (2^6 = 64) ---- */
+
+  function drawScratch(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.scratch
+    const come = phase(time, COUNT_START - 0.5, COUNT_START + 0.3)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 11)
+
+    // 공책 괘선 느낌
+    pen.strokeStyle = 'rgba(92,126,178,0.1)'
+    pen.lineWidth = 0.7
+    for (let ly = y + 30; ly < y + h - 8; ly += 18) {
+      pen.beginPath()
+      pen.moveTo(x + 8, ly)
+      pen.lineTo(x + w - 8, ly)
+      pen.stroke()
+    }
+
+    txt(pen, x + 12, y + 20, L('학생 직접 계산: 한배새끼 6쌍 부호 뒤집기', 'Student hand count: 6 littermate pairs'), 1, { size: 11.5, weight: 600, color: TEAL, maxW: w - 24 })
+
+    // 8x8 = 64 격자
+    const cell = P.narrow ? 9.2 : 11
+    const gap = P.narrow ? 2.2 : 2.6
+    const gx = x + 14
+    const gy = y + (P.narrow ? 30 : 34)
+    const gridFill = phase(time, COUNT_START, COUNT_START + 2.4)
+    const extremeLit = phase(time, COUNT_START + 2.1, COUNT_START + 2.9)
+    const oneFlipLit = phase(time, REVISE_START + 2.0, REVISE_START + 2.8)
+
+    for (let idx = 0; idx < 64; idx++) {
+      const r = Math.floor(idx / 8)
+      const c = idx % 8
+      const appear = clamp(gridFill * 68 - idx)
+      if (appear <= 0) continue
+      const cx = gx + c * (cell + gap)
+      const cy = gy + r * (cell + gap)
+      const isExt = EXTREME.has(idx)
+      const isOne = ONE_FLIP.has(idx)
+      if (isExt && extremeLit > 0) {
+        pen.fillStyle = rgba(CORAL, 0.25 + 0.75 * extremeLit)
+      } else if (isOne && oneFlipLit > 0) {
+        pen.fillStyle = rgba(BLUE, 0.25 + 0.65 * oneFlipLit)
+      } else {
+        pen.fillStyle = rgba(INK, 0.16 * appear)
+      }
+      pen.beginPath()
+      pen.roundRect(cx, cy, cell, cell, 1.8)
+      pen.fill()
+      if (isExt && extremeLit > 0) {
+        pen.strokeStyle = rgba(MARK, 0.95 * extremeLit)
+        pen.lineWidth = 1.4
+        pen.stroke()
+      }
+    }
+
+    // 오른쪽 계산 요약
+    const rx = gx + 8 * (cell + gap) + (P.narrow ? 12 : 16)
+    const rw = x + w - rx - 10
+
+    // 6쌍 부호 칩
+    const pairsA = phase(time, COUNT_START + 0.2, COUNT_START + 1.0)
+    if (pairsA > 0) {
+      const chipW = P.narrow ? 28 : 28
+      const chipGap = 3
+      for (let i = 0; i < 6; i++) {
+        const cx = rx + i * (chipW + chipGap)
+        if (cx + chipW > x + w - 6) break
+        const isLast = i === 5 && oneFlipLit > 0.5 && time < REVISE_START + 4.0
+        pen.fillStyle = rgba(isLast ? BLUE : SAGE, 0.16 * pairsA)
+        pen.beginPath()
+        pen.roundRect(cx, gy, chipW, 20, 4)
+        pen.fill()
+        pen.strokeStyle = rgba(isLast ? BLUE : SAGE, 0.65 * pairsA)
+        pen.lineWidth = 0.9
+        pen.stroke()
+        txt(pen, cx + chipW / 2, gy + 14, isLast ? '−' : '+', pairsA, { size: 12, weight: 600, align: 'center', color: isLast ? BLUE : TEAL })
+      }
+    }
+
+    const eq1 = phase(time, COUNT_START + 1.4, COUNT_START + 2.1)
+    const eq2 = phase(time, COUNT_START + 2.4, COUNT_START + 3.1)
+    const eq3 = phase(time, REVISE_START + 2.2, REVISE_START + 2.9)
+    const rowStep = P.narrow ? 19 : 23
+    txt(pen, rx, gy + 38, L('조합 수: 2⁶ = 64가지', 'Combinations: 2⁶ = 64'), eq1, { size: 11.5, weight: 600, maxW: rw })
+    txt(pen, rx, gy + 38 + rowStep, L('양측 최소: 2/64 = 0.031', 'Min two-sided: 2/64 = 0.031'), eq2, { size: 11.5, weight: 600, color: CORAL, maxW: rw })
+    txt(pen, rx, gy + 38 + rowStep * 2, L('1쌍 반대: 4/64 = 0.063', '1 pair flipped: 4/64 = 0.063'), eq3, { size: 11, weight: 600, color: BLUE, maxW: rw })
+
+    // 하단 문턱 비교 막대 (0.00 ~ 0.065)
+    const barX = x + 14
+    const barY = y + h - (P.narrow ? 32 : 42)
+    const barW = w - 28
+    const toX = (v) => barX + (v / 0.065) * barW
+
+    const barA = phase(time, COMPARE_TWO - 0.5, COMPARE_TWO + 0.3)
+    if (barA > 0) {
+      pen.save()
+      pen.globalAlpha = barA
+      // 축 선
+      pen.fillStyle = 'rgba(38,56,58,0.16)'
+      pen.fillRect(barX, barY, barW, 5)
+
+      const c2 = toX(0.025)
+      const c1 = toX(0.05)
+      const pVal = toX(0.03125)
+      const narrowOn = phase(time, NARROW_ONE, NARROW_ONE + 0.7)
+
+      // 통과 구간 음영
+      if (narrowOn < 0.5) {
+        pen.fillStyle = rgba(CORAL, 0.25 * (1 - narrowOn * 2))
+        pen.fillRect(barX, barY - 2, c2 - barX, 9)
+      }
+      if (narrowOn > 0) {
+        pen.fillStyle = rgba(SAGE, 0.26 * narrowOn)
+        pen.fillRect(barX, barY - 2, c1 - barX, 9)
+      }
+
+      // 0.025 기준선
+      pen.strokeStyle = rgba(CORAL, mix(1, 0.48, narrowOn))
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(c2, barY - 8)
+      pen.lineTo(c2, barY + 12)
+      pen.stroke()
+      txt(pen, c2, barY + 24, L('비교2: 0.025 ✕', '2-test: 0.025 ✕'), mix(1, 0.65, narrowOn), { size: 11, weight: 600, align: 'center', color: CORAL })
+
+      // 0.050 기준선
+      if (narrowOn > 0) {
+        pen.strokeStyle = rgba(TEAL, narrowOn)
+        pen.lineWidth = 2.2
+        pen.beginPath()
+        pen.moveTo(c1, barY - 8)
+        pen.lineTo(c1, barY + 12)
+        pen.stroke()
+        txt(pen, c1, barY + 24, L('비교1: 0.050 ✓', '1-test: 0.050 ✓'), narrowOn, { size: 11, weight: 600, align: 'center', color: TEAL })
+      }
+
+      // 0.031 점
+      const pulse = lit(time, COMPARE_TWO, COMPARE_TWO + 1.8) + lit(time, NARROW_ONE, NARROW_ONE + 1.5)
+      if (pulse > 0) {
+        pen.fillStyle = rgba(MARK, 0.7 * clamp(pulse))
+        pen.beginPath()
+        pen.arc(pVal, barY + 2.5, 10, 0, Math.PI * 2)
+        pen.fill()
+      }
+      pen.fillStyle = rgba(narrowOn > 0.5 ? TEAL : CORAL, 1)
+      pen.beginPath()
+      pen.arc(pVal, barY + 2.5, 5, 0, Math.PI * 2)
+      pen.fill()
+      txt(pen, pVal, barY - 11, 'p = 0.031', 1, { size: 11, weight: 600, align: 'center', color: INK })
+      pen.restore()
+    }
+
+    pen.restore()
+  }
+
+  /* ---- 4. 문서 덮고 구두 설명 및 승인 ---- */
+
+  function drawOral(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.oral
+    const come = phase(time, ORAL_START - 0.5, ORAL_START + 0.4)
+    if (come <= 0) return
+
+    const ok = phase(time, APPROVE_AT, APPROVE_AT + 0.6)
+    const active = lit(time, ORAL_START, APPROVE_AT + 0.6)
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 10)
+    if (active > 0) {
+      pen.fillStyle = rgba(MARK, 0.25 * active)
+      pen.beginPath()
+      pen.roundRect(x + 2, y + 2, w - 4, h - 4, 3)
+      pen.fill()
+    }
+    if (ok > 0) {
+      pen.strokeStyle = rgba(SAGE, 0.85 * ok)
+      pen.lineWidth = 1.6
+      pen.beginPath()
+      pen.roundRect(x, y, w, h, 4)
+      pen.stroke()
+    }
+
+    // 덮인 문서 아이콘
+    const ix = x + 12
+    const iy = y + (h - 24) / 2
+    pen.fillStyle = rgba(TEAL, 0.14)
+    pen.beginPath()
+    pen.roundRect(ix, iy, 22, 24, 3)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.8)
+    pen.lineWidth = 1.2
+    pen.stroke()
+    pen.beginPath()
+    pen.moveTo(ix + 5, iy + 5)
+    pen.lineTo(ix + 5, iy + 20)
+    pen.stroke()
+
+    if (P.narrow) {
+      txt(pen, x + 42, y + 17, L('문서 덮고 구두 설명 (6쌍, 비모수 이유)', 'Closed-book oral explanation'), 1, { size: 11, weight: 600, maxW: w - 116 })
+      txt(pen, x + 42, y + 33, L('같은 배 짝짓기, 정규분포 가정 없음', 'Littermate pairing, no normality assumed'), 0.85, { size: 11, maxW: w - 116 })
+      if (ok > 0) pill(pen, x + w - 70, y + 10, L('승인 ✓', 'Pass ✓'), SAGE, [255, 255, 255], ok, 11)
+    } else {
+      txt(pen, x + 44, y + 22, L('문서 덮고 구두 설명 (한 문단)', 'Closed-book oral explanation'), 1, { size: 11.5, weight: 600, color: TEAL, maxW: w - 134 })
+      txt(pen, x + 44, y + 42, L('"같은 배 6쌍이라 정규분포 가정 없이 선택"', '"6 littermate pairs, no normality assumed"'), 0.92, { size: 11, maxW: w - 134 })
+      if (ok > 0) pill(pen, x + w - 84, y + 17, L('승인 ✓', 'Passed ✓'), SAGE, [255, 255, 255], ok, 11.5)
+    }
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawSheet(pen, time, view)
+    drawCoach(pen, time, view)
+    drawScratch(pen, time, view)
+    drawOral(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 726] : [722, 478]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < FILL_END) return L('학생이 여섯 칸의 가설 한 장을 직접 채운다. 첫 가설에는 비교가 두 개 들어 있고 반대 결과 칸은 비어 있다.', 'The student fills the six-box hypothesis sheet directly. The draft holds two comparisons and leaves the falsifying outcome blank.')
+      if (time < Q_START) return L('빈칸을 채워 달라는 요청 앞에서 에이전트는 문서 첫 줄의 대필 금지 규칙을 확인하고 멈춘다.', 'Asked to fill the blanks, the agent reads the top rule forbidding drafting and stops.')
+      if (time < COUNT_START) return L('에이전트는 대필 요청을 멈추고 가설, 반대 결과, 자료의 빈틈 세 곳에 질문 세 개를 붙인다.', 'The agent refuses to fill the blanks and attaches three targeted questions to gaps in the hypothesis, outcomes and data.')
+      if (time < COMPARE_TWO) return L('학생은 한배새끼 여섯 쌍의 부호 뒤집기 조합 64가지를 직접 센다. 여섯 쌍이 모두 같은 방향이어도 양측 p값은 64분의 2인 0.031이다.', 'The student counts all 64 sign-flip combinations for six littermate pairs. Even with all six in one direction, the two-sided p value is 2/64 = 0.031.')
+      if (time < NARROW_ONE) return L('비교를 두 개로 잡으면 기준이 0.025로 내려간다. 어떤 결과가 나와도 0.031로는 이 기준에 도달할 수 없다.', 'With two comparisons the cutoff drops to 0.025. No outcome can reach that threshold at 0.031.')
+      if (time < REVISE_START) return L('학생은 비교를 하나로 줄여 기준을 0.05로 되돌린다. 여섯 쌍이 모두 같은 방향일 때만 기준에 도달한다.', 'The student narrows the plan to one comparison, restoring the 0.05 cutoff where all six pairs matching passes.')
+      if (time < ORAL_START) return L('계산 결과를 바탕으로 가설, 검증 방법, 반대 결과와 자료 칸을 직접 고친다. 한 쌍만 반대여도 p값이 0.063이 된다는 점까지 적는다.', 'The student updates the hypothesis, test, falsifying outcome and data boxes, noting that even one flipped pair yields p = 0.063.')
+      return L('학생이 문서를 덮고 검정을 고른 이유를 한 문단으로 말로 설명하자 승인이 완료된다.', 'The student closes the sheet and explains the choice of test aloud in one paragraph, completing approval.')
+    },
+    alt: ({ L }) =>
+      L(
+        '학생이 여섯 칸의 가설 한 장을 채우고 에이전트에게 빈칸 작성을 요청하지만 에이전트는 대필을 거부하고 질문 세 개만 붙인다. 학생이 한배새끼 여섯 쌍의 부호 뒤집기 64가지를 세어 0.031과 두 비교 기준 0.025를 비교한 뒤 비교를 하나로 줄이고 구두 설명으로 승인을 받는다.',
+        'A student drafts a six-box hypothesis sheet; the AI agent refuses to fill blanks and raises three questions. Counting 64 sign-flip combinations shows 2/64 = 0.031 cannot beat the two-comparison 0.025 cutoff, so the student narrows to one comparison and passes closed-book oral approval.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

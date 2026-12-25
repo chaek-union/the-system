@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>네 논문의 조건 대조와 실제 파일 확인으로 질문을 고르는 과정</title>
+</head>
+<body>
+<noscript><img src="ch10-paper-gap-matrix.png" alt="논문 가, 나, 다, 라의 조건을 표로 나란히 놓고 빈칸을 찾은 뒤 design/question.md에 질문을 적고 파일을 열어 있음, 없음, 모름을 가리는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 10장. 사람이 고르는 질문.
+ *
+ * 신경면역학 논문 가, 나, 다, 라 네 편을 조건 행렬(마우스 주령, 투여 경로, 시점, 측정 대상,
+ * 혈청 IL-6, 결과)로 나란히 세운다. 일치하는 조건은 회색으로 가라앉고 갈리는 칸이 밝아지면서
+ * 네 논문 모두 검증하지 못한 빈칸(한배새끼 쌍 내 혈청 IL-6 증가량과 해마 microglia 점수)이 드러난다.
+ * 연구자가 design/question.md에 질문을 적고, 필요한 파일을 직접 열어 있음·없음·모름을 가린다.
+ */
+(() => {
+  const { mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (time, from, to) => phase(time, from, from + 0.35) * (1 - phase(time, to, to + 0.45))
+
+  const END = 30
+  let P
+
+  function setup(view) {
+    const { narrow, L } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 720 : 484
+
+    const papers = [
+      { id: 0, code: L('가', 'A'), label: L('논문 가', 'Paper A'), hue: BLUE },
+      { id: 1, code: L('나', 'B'), label: L('논문 나', 'Paper B'), hue: GREEN },
+      { id: 2, code: L('다', 'C'), label: L('논문 다', 'Paper C'), hue: CORAL },
+      { id: 3, code: L('라', 'D'), label: L('논문 라', 'Paper D'), hue: PLUM },
+    ]
+
+    // Each cell: [text, divergeType] ('same' | 'diff' | 'missing' | 'resUp' | 'resDown' | 'resNone')
+    const rows = [
+      {
+        name: L('마우스 주령', 'Mouse age'),
+        at: 3.4,
+        cells: [
+          [L('8~10주', '8–10 wk'), 'same'],
+          [L('10~12주', '10–12 wk'), 'same'],
+          [L('8~10주', '8–10 wk'), 'same'],
+          [L('8~12주', '8–12 wk'), 'same'],
+        ],
+      },
+      {
+        name: L('투여 경로', 'LPS dosing'),
+        at: 4.3,
+        cells: [
+          [L('복강 단일', 'i.p. single'), 'same'],
+          [L('복강 단일', 'i.p. single'), 'same'],
+          [L('반복 저용량', 'Repeat low'), 'diff'],
+          [L('복강 단일', 'i.p. single'), 'same'],
+        ],
+      },
+      {
+        name: L('측정 시점', 'Timepoint'),
+        at: 5.2,
+        cells: [
+          [L('24시간', '24 h'), 'same'],
+          [L('24시간', '24 h'), 'same'],
+          [L('24시간', '24 h'), 'same'],
+          [L('24시간', '24 h'), 'same'],
+        ],
+      },
+      {
+        name: L('측정 대상', 'Readout'),
+        at: 6.1,
+        cells: [
+          [L('염증 점수', 'Score'), 'same'],
+          [L('염증 점수', 'Score'), 'same'],
+          [L('염증 점수', 'Score'), 'same'],
+          [L('Iba1 밀도', 'Iba1 dens.'), 'diff'],
+        ],
+      },
+      {
+        name: L('혈청 IL-6', 'Serum IL-6'),
+        at: 7.0,
+        cells: [
+          [L('크게 상승', 'High ↑'), 'diff'],
+          [L('크게 상승', 'High ↑'), 'diff'],
+          [L('작게 상승', 'Low ↑'), 'diff'],
+          [L('미기재', 'Not stated'), 'missing'],
+        ],
+      },
+      {
+        name: L('보고 결과', 'Result'),
+        at: 7.9,
+        cells: [
+          [L('점수 ↑', 'Score ↑'), 'resUp'],
+          [L('점수 ↑', 'Score ↑'), 'resUp'],
+          [L('점수 ↓', 'Score ↓'), 'resDown'],
+          [L('차이 없음', 'No diff'), 'resNone'],
+        ],
+      },
+    ]
+
+    const checks = [
+      {
+        at: 18.2,
+        item: L('해마 microglia 서열', 'Microglia counts'),
+        file: 'counts.tsv',
+        detail: L('12쌍, 24마리, 48개 열 확인', '12 pairs, 24 mice verified'),
+        status: L('있음', 'Have'),
+        hue: GREEN,
+        kind: 'tsv',
+      },
+      {
+        at: 20.4,
+        item: L('채혈 시점 혈청 IL-6', 'Serum IL-6 column'),
+        file: 'libraries.tsv',
+        detail: L('serum_il6_pg_ml 빈칸 없음', 'serum_il6_pg_ml complete'),
+        status: L('있음', 'Have'),
+        hue: GREEN,
+        kind: 'tsv',
+      },
+      {
+        at: 22.6,
+        item: L('혈청 코르티코스테론', 'Corticosterone'),
+        file: L('동물실험 기록지 24장', '24 animal log sheets'),
+        detail: L('기록지 확인 → 측정값 없음', 'Checked logs → not measured'),
+        status: L('없음', 'Absent'),
+        hue: CORAL,
+        kind: 'empty',
+      },
+      {
+        at: 24.8,
+        item: L('케이지 교체 날짜', 'Cage change date'),
+        file: L('동물실 담당자 미확인', 'Facility staff not asked'),
+        detail: L('파일 미열람 → 확인 예정', 'Unchecked → ask next'),
+        status: L('모름', 'Unknown'),
+        hue: PLUM,
+        kind: 'unknown',
+      },
+    ]
+
+    const left = narrow
+      ? { x: 10, y: 28, w: 330, h: 326, lblW: 68, colW: 63, rowH: 31, topY: 94 }
+      : { x: 16, y: 34, w: 386, h: 434, lblW: 84, colW: 72, rowH: 36, topY: 112 }
+
+    const right = narrow
+      ? { x: 10, y: 380, w: 330, h: 328 }
+      : { x: 416, y: 34, w: 290, h: 434 }
+
+    P = { W, H, narrow, papers, rows, checks, left, right, font: view.font }
+  }
+
+  function paper(pen, x, y, w, h, r = 4, blur = 12) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function text(pen, x, y, str, alpha = 1, { size = 12, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+  }
+
+  function pill(pen, x, y, w, h, bg, fg, str, alpha = 1, size = 11) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = rgba(bg, 0.16)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.strokeStyle = rgba(bg, 0.5)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    text(pen, x + w / 2, y + h * 0.72, str, 1, { size, weight: 600, align: 'center', color: fg })
+    pen.restore()
+  }
+
+  /** Miniature 2-column scientific paper icon */
+  function miniPaper(pen, cx, cy, p, alpha, scale = 1) {
+    if (alpha <= 0) return
+    const pw = 32 * scale
+    const ph = 40 * scale
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(cx - pw / 2, cy - ph / 2)
+    paper(pen, 0, 0, pw, ph, 2, 7)
+    // Title bar & 2 columns
+    pen.fillStyle = rgba(INK, 0.65)
+    pen.fillRect(4 * scale, 5 * scale, 18 * scale, 2.2 * scale)
+    for (let r = 0; r < 5; r++) {
+      pen.fillStyle = rgba(INK, 0.28)
+      pen.fillRect(4 * scale, (11 + r * 4.5) * scale, 10.5 * scale, 1.5 * scale)
+      pen.fillRect(17 * scale, (11 + r * 4.5) * scale, 10.5 * scale, 1.5 * scale)
+    }
+    // Colored badge on bottom-right
+    pen.fillStyle = rgba(p.hue, 1)
+    pen.beginPath()
+    pen.roundRect(pw - 17 * scale, ph - 17 * scale, 18 * scale, 18 * scale, 9 * scale)
+    pen.fill()
+    text(pen, pw - 8 * scale, ph - 4.2 * scale, p.code, 1, { size: 11, weight: 600, align: 'center', color: [255, 255, 255] })
+    pen.restore()
+  }
+
+  function drawMatrix(pen, time, view) {
+    const { left, papers, rows, narrow } = P
+    const sheetCome = phase(time, 0, 0.8)
+    if (sheetCome <= 0) return
+
+    pen.save()
+    pen.globalAlpha = sheetCome
+    text(pen, left.x + 2, left.y - 10, view.L('논문 4편 조건 비교표', '4-paper condition matrix'), 0.92, { size: 12, weight: 600 })
+    paper(pen, left.x, left.y, left.w, left.h, 4, 14)
+
+    // Dock 4 papers from scattered cluster into column headers
+    const dock = phase(time, 1.6, 3.0)
+    const tableX = left.x + 8 + left.lblW
+    papers.forEach((p, idx) => {
+      const a = phase(time, 0.25 + idx * 0.28, 0.85 + idx * 0.28)
+      const homeX = left.x + left.w * (0.2 + idx * 0.2)
+      const homeY = left.y + (narrow ? 120 : 165) + (idx % 2 ? 14 : -14)
+      const colX = tableX + idx * left.colW + left.colW / 2
+      const colY = left.y + (narrow ? 34 : 42)
+      const x = mix(homeX, colX, dock)
+      const y = mix(homeY, colY, dock)
+      miniPaper(pen, x, y, p, a, narrow ? 0.88 : 1.0)
+      text(pen, colX, left.y + (narrow ? 66 : 76), p.label, phase(time, 2.5, 3.1), {
+        size: 11,
+        weight: 600,
+        align: 'center',
+        color: p.hue,
+      })
+    })
+
+    // Header separator
+    const gridCome = phase(time, 3.0, 3.5)
+    if (gridCome > 0) {
+      text(pen, left.x + 12, left.y + (narrow ? 66 : 76), view.L('조건', 'Cond.'), gridCome * 0.72, { size: 11, weight: 600 })
+      pen.strokeStyle = rgba(INK, 0.16 * gridCome)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.moveTo(left.x + 10, left.y + (narrow ? 74 : 86))
+      pen.lineTo(left.x + left.w - 10, left.y + (narrow ? 74 : 86))
+      pen.stroke()
+    }
+
+    // Sorting/contrasting phase: matching cells settle in muted gray, diverging cells light up!
+    const sort = phase(time, 9.2, 11.2)
+    const gapReveal = phase(time, 12.6, 13.8)
+
+    rows.forEach((row, rIdx) => {
+      const ra = phase(time, row.at, row.at + 0.55)
+      if (ra <= 0) return
+      const ry = left.y + left.topY + rIdx * left.rowH
+      const rowFocus = lit(time, row.at, row.at + 0.85)
+
+      if (rowFocus > 0) {
+        pen.fillStyle = rgba(MARK, 0.35 * rowFocus)
+        pen.fillRect(left.x + 8, ry - 18, left.w - 16, left.rowH - 4)
+      }
+
+      text(pen, left.x + 12, ry + 2, row.name, ra * 0.9, { size: 11, weight: 600 })
+
+      row.cells.forEach(([val, kind], cIdx) => {
+        const cx = tableX + cIdx * left.colW
+        const cw = left.colW - 4
+        const ch = left.rowH - 6
+        const cy = ry - ch / 2 - 2
+
+        let bg = [244, 247, 247]
+        let bgA = 0.6
+        let fg = INK
+        let fgA = 0.9
+        let weight = 400
+        let border = null
+
+        if (kind === 'same') {
+          bg = [233, 238, 238]
+          bgA = mix(0.35, 0.85, sort)
+          fgA = mix(0.88, 0.48, sort)
+        } else if (kind === 'diff') {
+          const isIl6 = rIdx === 4
+          bg = isIl6 ? MARK : CORAL
+          bgA = mix(0.08, isIl6 ? 0.36 : 0.18, sort)
+          fg = isIl6 ? INK : CORAL
+          weight = sort > 0.4 ? 600 : 400
+          border = sort > 0.3 ? (isIl6 ? DEEP : CORAL) : null
+        } else if (kind === 'missing') {
+          bg = PLUM
+          bgA = mix(0.08, 0.16, sort)
+          fg = PLUM
+          weight = 600
+          border = sort > 0.3 ? PLUM : null
+        } else if (kind === 'resUp') {
+          bg = GREEN
+          bgA = mix(0.1, 0.18, sort)
+          fg = GREEN
+          weight = 600
+        } else if (kind === 'resDown') {
+          bg = CORAL
+          bgA = mix(0.1, 0.2, sort)
+          fg = CORAL
+          weight = 600
+        } else if (kind === 'resNone') {
+          bg = [228, 234, 235]
+          bgA = 0.85
+          fgA = 0.65
+        }
+
+        pen.save()
+        pen.globalAlpha *= ra
+        pen.fillStyle = rgba(bg, bgA)
+        pen.beginPath()
+        pen.roundRect(cx + 2, cy, cw, ch, 3)
+        pen.fill()
+        if (border) {
+          pen.strokeStyle = rgba(border, 0.7 * sort)
+          pen.lineWidth = 1.1
+          pen.stroke()
+        }
+        text(pen, cx + cw / 2 + 2, ry + 2, val, fgA, { size: 11, weight, align: 'center', color: fg })
+        pen.restore()
+      })
+    })
+
+    // Legend for gray vs lit cells
+    if (!narrow && sort > 0) {
+      const legY = left.y + 332
+      pen.fillStyle = rgba([215, 224, 224], sort)
+      pen.fillRect(left.x + 14, legY - 9, 10, 10)
+      text(pen, left.x + 28, legY, view.L('일치 조건 (회색)', 'Matching (gray)'), sort * 0.72, { size: 11 })
+      pen.fillStyle = rgba(MARK, 0.55 * sort)
+      pen.fillRect(left.x + 140, legY - 9, 10, 10)
+      pen.strokeStyle = rgba(DEEP, 0.7 * sort)
+      pen.strokeRect(left.x + 140, legY - 9, 10, 10)
+      text(pen, left.x + 154, legY, view.L('갈리는 조건 (강조)', 'Diverging (lit)'), sort * 0.9, { size: 11, weight: 600 })
+    }
+
+    // Untested gap callout at bottom of left panel
+    if (gapReveal > 0) {
+      const gy = narrow ? left.y + 266 : left.y + 346
+      const gh = narrow ? 50 : 68
+      const gHot = lit(time, 12.6, 16.5)
+      pen.save()
+      pen.globalAlpha *= gapReveal
+      pen.fillStyle = gHot > 0 ? rgba(MARK, 0.35 * gHot + 0.12) : rgba(TEAL, 0.09)
+      pen.beginPath()
+      pen.roundRect(left.x + 10, gy, left.w - 20, gh, 5)
+      pen.fill()
+      pen.strokeStyle = gHot > 0 ? rgba(DEEP, 0.85) : rgba(TEAL, 0.55)
+      pen.lineWidth = 1.3
+      pen.setLineDash([5, 3])
+      pen.stroke()
+      pen.setLineDash([])
+
+      text(pen, left.x + 18, gy + (narrow ? 18 : 22), view.L('미검증 빈칸 발견', 'Untested gap revealed'), 1, {
+        size: 11.5,
+        weight: 600,
+        color: gHot > 0 ? INK : TEAL,
+      })
+      text(
+        pen,
+        left.x + 18,
+        gy + (narrow ? 37 : 42),
+        narrow
+          ? view.L('한배 쌍 내: 혈청 IL-6 ↔ microglia 점수', 'Paired litter: blood IL-6 ↔ microglia')
+          : view.L('같은 한배새끼 쌍에서 혈청 IL-6 증가량과', 'Within littermates: paired blood IL-6 gain'),
+        0.92,
+        { size: 11 }
+      )
+      if (!narrow) {
+        text(
+          pen,
+          left.x + 18,
+          gy + 58,
+          view.L('해마 microglia 염증 점수를 함께 잰 논문 없음', 'vs hippocampal microglia score (untested)'),
+          0.92,
+          { size: 11, weight: 600, color: CORAL }
+        )
+      }
+      pen.restore()
+    }
+
+    pen.restore()
+  }
+
+  /** Mini file preview icon that flips open when inspected */
+  function fileIcon(pen, x, y, kind, opened, hot) {
+    pen.save()
+    if (hot > 0) {
+      pen.fillStyle = rgba(MARK, 0.7 * hot)
+      pen.beginPath()
+      pen.roundRect(x - 3, y - 3, 28, 32, 4)
+      pen.fill()
+    }
+    pen.fillStyle = '#fff'
+    pen.strokeStyle = kind === 'unknown' ? rgba(PLUM, 0.65) : rgba(INK, 0.45)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.roundRect(x, y, 22, 26, 2)
+    pen.fill()
+    pen.stroke()
+
+    if (kind === 'tsv' && opened > 0.2) {
+      // Opened TSV columns inside mini sheet
+      pen.fillStyle = rgba(GREEN, 0.75 * opened)
+      pen.fillRect(x + 3, y + 4, 16, 3)
+      for (let r = 0; r < 3; r++) {
+        pen.fillStyle = rgba(INK, 0.35 * opened)
+        pen.fillRect(x + 3, y + 10 + r * 5, 6, 2)
+        pen.fillRect(x + 11, y + 10 + r * 5, 8, 2)
+      }
+    } else if (kind === 'empty' && opened > 0.2) {
+      // Opened log sheet with missing target
+      pen.fillStyle = rgba(INK, 0.25 * opened)
+      pen.fillRect(x + 3, y + 5, 14, 2)
+      pen.strokeStyle = rgba(CORAL, 0.9 * opened)
+      pen.lineWidth = 1.6
+      pen.beginPath()
+      pen.moveTo(x + 6, y + 11)
+      pen.lineTo(x + 16, y + 21)
+      pen.moveTo(x + 16, y + 11)
+      pen.lineTo(x + 6, y + 21)
+      pen.stroke()
+    } else {
+      // Closed/unknown file
+      text(pen, x + 11, y + 18, '?', 0.85, { size: 12, weight: 600, align: 'center', color: kind === 'unknown' ? PLUM : INK })
+    }
+    pen.restore()
+  }
+
+  function drawQuestionSheet(pen, time, view) {
+    const { right, checks, narrow } = P
+    const come = phase(time, 14.0, 14.9)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    pen.translate(0, 10 * (1 - come))
+
+    // Filename header
+    pen.font = `600 12px ${MONO}`
+    pen.textAlign = 'left'
+    pen.fillStyle = rgba(INK, 0.95)
+    pen.fillText('design/question', right.x + 2, right.y - 10)
+    const stemW = pen.measureText('design/question').width
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.fillText('.md', right.x + 2 + stemW, right.y - 10)
+
+    paper(pen, right.x, right.y, right.w, right.h, 4, 14)
+
+    // Section 1: Researcher writes the question
+    const qHot = lit(time, 14.4, 17.6)
+    text(pen, right.x + 12, right.y + 23, '#', 0.7, { size: 13, weight: 600, color: TEAL })
+    text(pen, right.x + 24, right.y + 23, view.L('연구 질문', 'Research Question'), 1, { size: 13, weight: 600 })
+    pill(pen, right.x + right.w - 84, right.y + 8, 72, 20, TEAL, TEAL, view.L('사람이 결정', 'PI decides'), phase(time, 14.8, 15.4), 11)
+
+    const qBoxY = right.y + 32
+    const qBoxH = narrow ? 64 : 84
+    if (qHot > 0) {
+      pen.fillStyle = rgba(MARK, 0.42 * qHot)
+      pen.beginPath()
+      pen.roundRect(right.x + 10, qBoxY, right.w - 20, qBoxH, 4)
+      pen.fill()
+    } else {
+      pen.fillStyle = rgba(TEAL, 0.06)
+      pen.beginPath()
+      pen.roundRect(right.x + 10, qBoxY, right.w - 20, qBoxH, 4)
+      pen.fill()
+    }
+
+    const qLines = narrow
+      ? [
+          view.L('한배새끼 쌍에서 혈청 IL-6 증가량이 클수록', 'In littermate pairs, does larger blood IL-6'),
+          view.L('해마 microglia 염증 점수 차이도 큰가?', 'gain track a larger microglia score gap?'),
+          view.L('정한 사람: 책임자 / 제외: 코르티코스테론', 'Owner: PI / Excluded: corticosterone'),
+        ]
+      : [
+          view.L('같은 배에서 태어난 성체 마우스 쌍에서', 'In adult littermate mouse pairs,'),
+          view.L('혈청 IL-6 증가량이 클수록 해마 microglia', 'does larger blood IL-6 gain track'),
+          view.L('염증 반응 점수 차이도 커지는가?', 'a larger microglia score difference?'),
+          view.L('정한 사람: 책임자  |  제외: 코르티코스테론', 'Owner: PI  |  Excluded: corticosterone'),
+        ]
+
+    qLines.forEach((line, idx) => {
+      const a = phase(time, 14.8 + idx * 0.45, 15.3 + idx * 0.45)
+      const isMeta = idx === qLines.length - 1
+      text(
+        pen,
+        right.x + 16,
+        qBoxY + (narrow ? 17 + idx * 18 : 19 + idx * 19),
+        line,
+        a * (isMeta ? 0.78 : 0.96),
+        { size: 11, weight: isMeta ? 600 : 600, color: isMeta ? TEAL : INK }
+      )
+    })
+
+    // Section 2: Data check by opening files
+    const sec2Y = right.y + (narrow ? 116 : 138)
+    const dCome = phase(time, 17.5, 18.2)
+    if (dCome > 0) {
+      text(pen, right.x + 12, sec2Y, '##', dCome * 0.7, { size: 12, weight: 600, color: TEAL })
+      text(pen, right.x + 32, sec2Y, view.L('자료 대조 (파일 열람 기준)', 'Data check (open files)'), dCome, {
+        size: 12,
+        weight: 600,
+      })
+
+      const rowStep = narrow ? 39 : 53
+      checks.forEach((ch, idx) => {
+        const a = phase(time, ch.at, ch.at + 0.55)
+        if (a <= 0) return
+        const cy = sec2Y + 12 + idx * rowStep
+        const inspect = lit(time, ch.at, ch.at + 1.8)
+        const opened = phase(time, ch.at + 0.35, ch.at + 0.95)
+        const stamped = phase(time, ch.at + 0.9, ch.at + 1.4)
+
+        pen.save()
+        pen.globalAlpha *= a
+        if (inspect > 0) {
+          pen.fillStyle = rgba(MARK, 0.36 * inspect)
+          pen.beginPath()
+          pen.roundRect(right.x + 8, cy - 2, right.w - 16, rowStep - 4, 4)
+          pen.fill()
+        }
+
+        fileIcon(pen, right.x + 14, cy + (narrow ? 3 : 8), ch.kind, opened, inspect)
+
+        text(pen, right.x + 44, cy + (narrow ? 14 : 16), ch.item, 0.95, { size: 11.5, weight: 600 })
+        text(
+          pen,
+          right.x + 44,
+          cy + (narrow ? 29 : 31),
+          narrow ? ch.file : `${ch.file}`,
+          0.72,
+          { size: 11, font: ch.kind === 'tsv' ? MONO : P.font, color: ch.kind === 'tsv' ? TEAL : INK }
+        )
+        if (!narrow) {
+          text(pen, right.x + 44, cy + 45, ch.detail, 0.65, { size: 11 })
+        }
+
+        if (stamped > 0) {
+          pill(pen, right.x + right.w - 60, cy + (narrow ? 7 : 12), 48, 21, ch.hue, ch.hue, ch.status, stamped, 11)
+        }
+        pen.restore()
+      })
+    }
+
+    // Final decision stamp
+    const dec = phase(time, 26.8, 27.6)
+    if (dec > 0) {
+      const fy = right.y + right.h - (narrow ? 28 : 34)
+      pen.fillStyle = rgba(GREEN, 0.14 * dec)
+      pen.beginPath()
+      pen.roundRect(right.x + 12, fy - 12, right.w - 24, narrow ? 26 : 30, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(GREEN, 0.5 * dec)
+      pen.lineWidth = 1
+      pen.stroke()
+      text(
+        pen,
+        right.x + right.w / 2,
+        fy + (narrow ? 5 : 7),
+        view.L('판정: 진행 (서열, IL-6 짝 자료 확인)', 'Decision: Proceed (paired files verified)'),
+        dec,
+        { size: 11, weight: 600, align: 'center', color: GREEN }
+      )
+    }
+
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H, left, right, narrow } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawMatrix(pen, time, view)
+
+    // Connector curve from Gap box to design/question.md
+    const link = phase(time, 13.8, 14.8)
+    if (link > 0) {
+      pen.save()
+      pen.strokeStyle = rgba(TEAL, 0.7 * link)
+      pen.lineWidth = 1.8
+      pen.setLineDash([5, 3])
+      const a = narrow ? [left.x + left.w / 2, left.y + left.h] : [left.x + left.w, left.y + 380]
+      const b = narrow ? [right.x + right.w / 2, right.y] : [right.x, right.y + 82]
+      pen.beginPath()
+      pen.moveTo(a[0], a[1])
+      if (narrow) pen.lineTo(b[0], mix(a[1], b[1], link))
+      else pen.bezierCurveTo(a[0] + 18, a[1], b[0] - 18, b[1], mix(a[0], b[0], link), mix(a[1], b[1], link))
+      pen.stroke()
+      pen.setLineDash([])
+      pen.restore()
+    }
+
+    drawQuestionSheet(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 720] : [722, 484]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < 3.4) return L('결과가 엇갈린 신경면역학 논문 네 편(가, 나, 다, 라)을 조건 비교표의 열로 나란히 세운다.', 'Four neuroimmune papers (A–D) with conflicting findings align as columns in a condition matrix.')
+      if (time < 9.2) return L('마우스 주령, 투여 경로, 측정 시점, 측정 대상과 혈청 IL-6 변화를 원문에서 뽑아 행마다 채운다.', 'Mouse age, LPS dosing, timepoint, readout, and serum IL-6 are filled from each full text.')
+      if (time < 13.8) return L('일치하는 조건은 회색으로 가라앉고 갈리는 칸이 밝아지며, 한배새끼 쌍에서 IL-6와 점수를 함께 잰 빈칸이 드러난다.', 'Matching conditions fade to gray while diverging cells light up, revealing the untested paired-litter gap.')
+      if (time < 18.0) return L('드러난 빈칸을 바탕으로 연구자가 design/question.md에 질문을 직접 적고 이름을 올린다.', 'From that gap, the researcher writes the question in design/question.md and signs as owner.')
+      if (time < 26.6) return L('필요한 자료는 파일이나 기록지를 직접 열어 보고 있음, 없음, 모름으로 가른다. 열지 않은 자료는 모름으로 둔다.', 'Each required dataset is opened before marking Have, Absent, or Unknown; unopened items stay Unknown.')
+      return L('서열과 혈청 IL-6 파일이 모두 확인되어 진행 판정을 내린다. 코르티코스테론 질문은 자료 없음으로 걸러진다.', 'With counts and serum IL-6 verified, the study proceeds while the corticosterone question is filtered out.')
+    },
+    alt: ({ L }) =>
+      L(
+        '왼쪽 표에 논문 가, 나, 다, 라의 주령, 투여 경로, 시점, 측정 대상, 혈청 IL-6, 결과가 정렬되어 일치 칸은 회색, 갈리는 칸은 강조색으로 표시되고 아래에 미검증 빈칸이 나타난다. 오른쪽의 design/question.md에는 연구자가 적은 질문과 counts.tsv 있음, libraries.tsv 있음, 코르티코스테론 없음, 케이지 교체 날짜 모름 판정이 실린다.',
+        'On the left, papers A–D align in a condition matrix where matching cells settle in gray and diverging cells light up to reveal the untested littermate gap. On the right, design/question.md records the researcher question and file-verified statuses: Have, Have, Absent, and Unknown.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

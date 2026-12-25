@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>원고 문장에서 커밋까지 역추적과 수정 범위</title>
+</head>
+<body>
+<noscript><img src="ch14-sentence-to-commit.png" alt="문장 1.13 [A2]에서 색인, challenge.tsv, 02_challenge.py, 커밋 4f95849까지 역추적하고 코드 수정 시 A2 연결 항목만 재확인하는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 14장. 문장에서 커밋까지.
+ *
+ * 원고의 한 문장(1.13 [A2])에서 출발해 blueprint/index.md의 A2 행 -> results/challenge.tsv ->
+ * analysis/02_challenge.py -> Git 커밋 4f95849까지 거꾸로 추적한다. 이어서 코드가 새 커밋으로
+ * 바뀔 때 A2가 연결된 문단과 그림 패널(R1.P1, R1.P2, Fig. 1a)만 재확인 대상으로 밝아지고,
+ * 관련 없는 섹션과 패널(R2.P1, Fig. 1b, R3.P1)은 조용히 유지된다.
+ */
+(() => {
+  const { mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (t, a, b) => phase(t, a, a + 0.35) * (1 - phase(t, b, b + 0.55))
+
+  // 시각(초)
+  const T_SENT = 0.2
+  const T_INDEX = 3.2
+  const T_TSV = 7.0
+  const T_PY = 10.8
+  const T_COMMIT = 14.4
+  const T_UPDATE = 18.8    // 02_challenge.py 수정 -> 새 커밋 7c2e104
+  const T_SCOPE = 22.0     // A2 연결 문단·패널만 재확인
+  const END = 30.0
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 692 : 478
+
+    const sent = narrow
+      ? { x: 12, y: 26, w: 326, h: 66 }
+      : { x: 14, y: 28, w: 452, h: 72 }
+
+    const idx = narrow
+      ? { x: 12, y: 112, w: 326, h: 94 }
+      : { x: 14, y: 126, w: 452, h: 98 }
+
+    const tsv = narrow
+      ? { x: 12, y: 226, w: 158, h: 108 }
+      : { x: 14, y: 252, w: 222, h: 108 }
+
+    const py = narrow
+      ? { x: 180, y: 226, w: 158, h: 108 }
+      : { x: 248, y: 252, w: 218, h: 108 }
+
+    const git = narrow
+      ? { x: 12, y: 356, w: 326, h: 68 }
+      : { x: 14, y: 386, w: 452, h: 74 }
+
+    const scope = narrow
+      ? { x: 12, y: 446, w: 326, h: 232 }
+      : { x: 490, y: 28, w: 218, h: 432 }
+
+    P = { W, H, narrow, sent, idx, tsv, py, git, scope, font: view.font }
+  }
+
+  function txt(pen, x, y, str, a, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (a <= 0 || !str) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, a)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.16)'
+    pen.lineWidth = 0.85
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function filename(pen, str, x, y, a) {
+    if (a <= 0) return
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 11.5px ${MONO}`
+    pen.textAlign = 'left'
+    const dot = str.lastIndexOf('.')
+    if (dot < 0) {
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(str, x, y)
+    } else {
+      const stem = str.slice(0, dot)
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(stem, x, y)
+      pen.fillStyle = rgba(TEAL, 1)
+      pen.fillText(str.slice(dot), x + pen.measureText(stem).width, y)
+    }
+    pen.restore()
+  }
+
+  function badge(pen, x, y, label, col, a, { h = 19, px = 7, size = 11, filled = true } = {}) {
+    if (a <= 0) return 0
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(label).width + px * 2
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fillStyle = filled ? rgba(col, 1) : rgba(col, 0.14)
+    pen.fill()
+    pen.fillStyle = filled ? '#fff' : rgba(col, 1)
+    pen.textAlign = 'center'
+    pen.fillText(label, x + w / 2, y + h * 0.72)
+    pen.restore()
+    return w
+  }
+
+  function way(a, b, bend, t) {
+    const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend]
+    return [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i])
+  }
+
+  function curve(pen, a, b, bend, grown, color, width = 1.6, dash = []) {
+    if (grown <= 0) return
+    pen.save()
+    pen.strokeStyle = color
+    pen.lineWidth = width
+    pen.setLineDash(dash)
+    pen.beginPath()
+    for (let i = 0; i <= 24; i++) pen[i ? 'lineTo' : 'moveTo'](...way(a, b, bend, (grown * i) / 24))
+    pen.stroke()
+    pen.restore()
+  }
+
+  function arrowHead(pen, a, b, bend, color, aAlpha) {
+    if (aAlpha <= 0) return
+    const p1 = way(a, b, bend, 0.9)
+    const p2 = way(a, b, bend, 1)
+    const ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0])
+    pen.save()
+    pen.fillStyle = rgba(color, aAlpha)
+    pen.beginPath()
+    pen.moveTo(p2[0], p2[1])
+    pen.lineTo(p2[0] - 7 * Math.cos(ang - 0.45), p2[1] - 7 * Math.sin(ang - 0.45))
+    pen.lineTo(p2[0] - 7 * Math.cos(ang + 0.45), p2[1] - 7 * Math.sin(ang + 0.45))
+    pen.closePath()
+    pen.fill()
+    pen.restore()
+  }
+
+  function spark(pen, a, b, bend, t, col = DEEP) {
+    if (t <= 0 || t >= 1) return
+    const e = phase(t, 0, 1)
+    for (let i = 0; i < 6; i++) {
+      const at = e - 0.04 * i
+      if (at < 0) break
+      const [x, y] = way(a, b, bend, at)
+      pen.fillStyle = rgba(col, 0.9 - 0.14 * i)
+      pen.beginPath()
+      pen.arc(x, y, 3.8 - 0.45 * i, 0, Math.PI * 2)
+      pen.fill()
+    }
+  }
+
+  /* ---- 1. 원고 문장 ---- */
+
+  function drawSentence(pen, time, view) {
+    const come = phase(time, T_SENT, T_SENT + 0.8)
+    if (come <= 0) return
+    const { x, y, w, h } = P.sent
+    const { L } = view
+    const ty = y + 8 * (1 - come)
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, '01_challenge.md (R1.P1)', x + 2, ty - 7, come)
+    paper(pen, x, ty, w, h, 5, 12)
+
+    // 왼쪽 인용선
+    pen.fillStyle = rgba(TEAL, 0.7)
+    pen.fillRect(x + 12, ty + 14, 3, h - 28)
+
+    const hl = Math.max(lit(time, T_SENT + 0.9, T_INDEX + 0.5), lit(time, T_SCOPE + 0.6, T_SCOPE + 2.5))
+    if (P.narrow) {
+      txt(pen, x + 22, ty + 28, L('염증 반응 점수는 LPS 군에서', 'Inflammation score in LPS was'), 0.95, { size: 12 })
+      const pre = L('평균 ', 'mean ')
+      txt(pen, x + 22, ty + 48, pre, 0.95, { size: 12 })
+      pen.font = `400 12px ${P.font}`
+      const px = x + 22 + pen.measureText(pre).width
+      if (hl > 0) {
+        pen.fillStyle = rgba(MARK, 0.75 * hl)
+        pen.beginPath()
+        pen.roundRect(px - 3, ty + 35, 108, 18, 3)
+        pen.fill()
+      }
+      txt(pen, px, ty + 48, L('1.13 높았다', '+1.13 higher'), 1, { size: 12, weight: 600 })
+      badge(pen, px + (view.lang === 'en' ? 76 : 66), ty + 34, '[A2]', CORAL, 1, { h: 19, px: 6, size: 11 })
+    } else {
+      const pre = L('염증 반응 점수는 LPS 군에서 평균 ', 'Inflammation score in LPS was mean ')
+      txt(pen, x + 24, ty + 34, pre, 0.95, { size: 12.5 })
+      pen.font = `400 12.5px ${P.font}`
+      const px = x + 24 + pen.measureText(pre).width
+      const val = L('1.13 높았다', '+1.13 higher')
+      pen.font = `600 12.5px ${P.font}`
+      const vw = pen.measureText(val).width
+      if (hl > 0) {
+        pen.fillStyle = rgba(MARK, 0.75 * hl)
+        pen.beginPath()
+        pen.roundRect(px - 4, ty + 19, vw + 46, 21, 4)
+        pen.fill()
+      }
+      txt(pen, px, ty + 34, val, 1, { size: 12.5, weight: 600 })
+      badge(pen, px + vw + 6, ty + 19, '[A2]', CORAL, 1, { h: 20, px: 7, size: 11 })
+      txt(pen, x + 24, ty + 56, L('심사자 질문: "1.13은 어느 파일과 코드에서 나왔는가?"', 'Reviewer asks: "Which file and code produced 1.13?"'), phase(time, T_SENT + 0.8, T_SENT + 1.5) * 0.72, { size: 11 })
+    }
+    pen.restore()
+  }
+
+  /* ---- 2. blueprint/index.md 자료 코드 표 ---- */
+
+  function drawIndexTable(pen, time, view) {
+    const come = phase(time, T_INDEX, T_INDEX + 0.75)
+    if (come <= 0) return
+    const { x, y, w, h } = P.idx
+    const { L } = view
+    const ty = y + 8 * (1 - come)
+    const updated = phase(time, T_UPDATE + 1.0, T_UPDATE + 1.8)
+    const rowGlow = Math.max(lit(time, T_INDEX + 0.6, T_TSV + 0.4), lit(time, T_UPDATE + 0.8, T_SCOPE + 0.8))
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, 'blueprint/index.md: ' + L('자료 코드', 'Result codes'), x + 2, ty - 7, come)
+    paper(pen, x, ty, w, h, 5, 11)
+
+    const cols = P.narrow
+      ? [10, 44, 146, 250]
+      : [12, 46, 104, 234, 364]
+    const hdrs = P.narrow
+      ? [L('코드', 'Code'), L('스크립트', 'Script'), L('결과 파일', 'Result'), L('커밋', 'Commit')]
+      : [L('코드', 'Code'), L('입력', 'In'), L('스크립트', 'Script'), L('결과 파일', 'Result'), L('커밋', 'Commit')]
+
+    // 헤더 행
+    pen.fillStyle = rgba(TEAL, 0.08)
+    pen.fillRect(x + 1, ty + 1, w - 2, 23)
+    hdrs.forEach((hd, i) => txt(pen, x + cols[i], ty + 16, hd, 0.9, { size: 11, weight: 600, color: TEAL }))
+
+    const commitA2 = updated > 0.5 ? '7c2e104' : '4f95849'
+    const rows = [
+      ['A1', 'counts', '01_score.py', 'score.tsv', '4f95849', false],
+      ['A2', 'A1', '02_challenge.py', 'challenge.tsv', commitA2, true],
+      ['A3', 'A1', '03_cytokine.py', 'cytokine.tsv', '4f95849', false],
+    ]
+
+    rows.forEach((r, idxRow) => {
+      const ry = ty + 42 + 22 * idxRow
+      const isA2 = r[5]
+      if (isA2) {
+        pen.fillStyle = rowGlow > 0 ? rgba(MARK, 0.55 * rowGlow + 0.14) : rgba(CORAL, 0.1)
+        pen.fillRect(x + 6, ry - 14, w - 12, 20)
+      }
+      const alpha = isA2 ? 1 : 0.55
+      if (P.narrow) {
+        txt(pen, x + cols[0], ry, r[0], alpha, { size: 11, weight: 600, font: MONO, color: isA2 ? CORAL : INK })
+        txt(pen, x + cols[1], ry, r[2].replace('.py', ''), alpha, { size: 11, font: MONO })
+        txt(pen, x + cols[2], ry, r[3].replace('.tsv', ''), alpha, { size: 11, font: MONO })
+        txt(pen, x + cols[3], ry, r[4], alpha, { size: 11, weight: 600, font: MONO, color: isA2 && updated > 0.5 ? CORAL : TEAL })
+      } else {
+        txt(pen, x + cols[0], ry, r[0], alpha, { size: 11.5, weight: 600, font: MONO, color: isA2 ? CORAL : INK })
+        txt(pen, x + cols[1], ry, r[1], alpha, { size: 11, font: MONO })
+        txt(pen, x + cols[2], ry, r[2], alpha, { size: 11, font: MONO })
+        txt(pen, x + cols[3], ry, r[3], alpha, { size: 11, font: MONO })
+        txt(pen, x + cols[4], ry, r[4], alpha, { size: 11, weight: 600, font: MONO, color: isA2 && updated > 0.5 ? CORAL : TEAL })
+      }
+    })
+    pen.restore()
+  }
+
+  /* ---- 3. results/challenge.tsv ---- */
+
+  function drawTsv(pen, time, view) {
+    const come = phase(time, T_TSV, T_TSV + 0.75)
+    if (come <= 0) return
+    const { x, y, w, h } = P.tsv
+    const ty = y + 8 * (1 - come)
+    const hl = lit(time, T_TSV + 0.5, T_PY + 0.4)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, P.narrow ? 'challenge.tsv' : 'results/challenge.tsv', x + 2, ty - 7, come)
+    paper(pen, x, ty, w, h, 5, 11)
+
+    pen.fillStyle = rgba(TEAL, 0.08)
+    pen.fillRect(x + 1, ty + 1, w - 2, 22)
+    const cx = P.narrow ? [7, 56, 102] : [10, 64, 110, 158]
+    const hd = P.narrow ? ['reads', 'diff', 'p'] : ['reads', 'pairs', 'diff', 'p']
+    hd.forEach((t, i) => txt(pen, x + cx[i], ty + 16, t, 0.9, { size: 11, weight: 600, font: MONO, color: TEAL }))
+
+    const rows = [
+      ['10000', '11', '1.13', '0.0010', true],
+      ['5000', '12', '1.21', '0.0005', false],
+      ['20000', '11', '1.13', '0.0010', false],
+    ]
+    rows.forEach((r, i) => {
+      const ry = ty + 42 + 23 * i
+      if (r[4]) {
+        pen.fillStyle = hl > 0 ? rgba(MARK, 0.65 * hl + 0.16) : rgba(MARK, 0.22)
+        pen.fillRect(x + 5, ry - 14, w - 10, 20)
+      }
+      const al = r[4] ? 1 : 0.52
+      if (P.narrow) {
+        txt(pen, x + cx[0], ry, r[0], al, { size: 11, font: MONO })
+        txt(pen, x + cx[1], ry, r[2], al, { size: 11, weight: r[4] ? 600 : 400, font: MONO, color: r[4] ? CORAL : INK })
+        txt(pen, x + cx[2], ry, r[3], al, { size: 11, font: MONO })
+      } else {
+        txt(pen, x + cx[0], ry, r[0], al, { size: 11, font: MONO })
+        txt(pen, x + cx[1], ry, r[1], al, { size: 11, font: MONO })
+        txt(pen, x + cx[2], ry, r[2], al, { size: 11, weight: r[4] ? 600 : 400, font: MONO, color: r[4] ? CORAL : INK })
+        txt(pen, x + cx[3], ry, r[3], al, { size: 11, font: MONO })
+      }
+    })
+    pen.restore()
+  }
+
+  /* ---- 4. analysis/02_challenge.py ---- */
+
+  function drawPy(pen, time, view) {
+    const come = phase(time, T_PY, T_PY + 0.75)
+    if (come <= 0) return
+    const { x, y, w, h } = P.py
+    const ty = y + 8 * (1 - come)
+    const hl = lit(time, T_PY + 0.5, T_COMMIT + 0.4)
+    const upd = phase(time, T_UPDATE, T_UPDATE + 0.9)
+    const updGlow = lit(time, T_UPDATE, T_SCOPE + 1.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, P.narrow ? '02_challenge.py' : 'analysis/02_challenge.py', x + 2, ty - 7, come)
+    if (updGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.5 * updGlow)
+      pen.beginPath()
+      pen.roundRect(x - 4, ty - 4, w + 8, h + 8, 8)
+      pen.fill()
+    }
+    paper(pen, x, ty, w, h, 5, 11)
+
+    const lines = P.narrow
+      ? [
+          ['def sign_flip_p():', INK, 0.75],
+          ['  pairs(cutoff)', upd > 0.5 ? CORAL : TEAL, 1],
+          ['  mean_diff = ...', INK, 0.9],
+          ['  write_tsv(rows)', TEAL, 0.8],
+        ]
+      : [
+          ['def sign_flip_p(diffs):', BLUE, 0.85],
+          ['  pairs = litter_pairs(c)', upd > 0.5 ? CORAL : TEAL, 1],
+          ['  mean_diff = sum(d)/n', INK, 0.95],
+          ['  write("challenge.tsv")', TEAL, 0.85],
+        ]
+
+    lines.forEach(([code, col, al], i) => {
+      const ry = ty + 24 + 21 * i
+      if (i === 1 && (hl > 0 || updGlow > 0)) {
+        pen.fillStyle = rgba(MARK, 0.55 * Math.max(hl, updGlow))
+        pen.fillRect(x + 7, ry - 13, w - 14, 18)
+      }
+      if (i === 1 && upd > 0.5) {
+        pen.fillStyle = rgba(CORAL, 0.16)
+        pen.fillRect(x + 7, ry - 13, w - 14, 18)
+      }
+      txt(pen, x + 11, ry, code, al, { size: 11, font: MONO, color: col })
+    })
+
+    if (upd > 0.3) {
+      const lbl = view.L('수정됨', 'Edited')
+      pen.font = `600 11px ${P.font}`
+      const bw = pen.measureText(lbl).width + 12
+      badge(pen, x + w - bw, ty - 21, lbl, CORAL, upd, { h: 17, px: 6, size: 11 })
+    }
+    pen.restore()
+  }
+
+  /* ---- 5. Git 커밋 4f95849 -> 7c2e104 ---- */
+
+  function drawGit(pen, time, view) {
+    const come = phase(time, T_COMMIT, T_COMMIT + 0.8)
+    if (come <= 0) return
+    const { x, y, w, h } = P.git
+    const { L } = view
+    const ty = y + 8 * (1 - come)
+    const upd = phase(time, T_UPDATE + 0.5, T_UPDATE + 1.4)
+    const hl1 = lit(time, T_COMMIT + 0.4, T_UPDATE - 0.3)
+    const hl2 = lit(time, T_UPDATE + 0.7, T_SCOPE + 1.0)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, 'git show 4f95849', x + 2, ty - 7, come)
+    paper(pen, x, ty, w, h, 5, 11)
+
+    // 커밋 1: 4f95849
+    const c1x = x + 14
+    const c1y = ty + 14
+    if (hl1 > 0) {
+      pen.fillStyle = rgba(MARK, 0.65 * hl1)
+      pen.beginPath()
+      pen.roundRect(c1x - 4, c1y - 4, 152, 48, 6)
+      pen.fill()
+    }
+    pen.fillStyle = rgba(TEAL, 0.1)
+    pen.beginPath()
+    pen.roundRect(c1x, c1y, P.narrow ? 128 : 178, 44, 5)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.55)
+    pen.lineWidth = 1
+    pen.stroke()
+
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.arc(c1x + 14, c1y + 22, 5, 0, Math.PI * 2)
+    pen.fill()
+    txt(pen, c1x + 26, c1y + 18, '4f95849', 1, { size: 12, weight: 600, font: MONO, color: TEAL })
+    txt(pen, c1x + 26, c1y + 35, P.narrow ? '02_challenge' : '02_challenge.py (A2)', 0.82, { size: 11, font: MONO })
+
+    // 커밋 2: 코드 수정 후 7c2e104
+    if (upd > 0) {
+      const c2x = P.narrow ? x + 178 : x + 244
+      curve(pen, [c1x + (P.narrow ? 128 : 178), c1y + 22], [c2x, c1y + 22], 0, upd, rgba(CORAL, 0.9), 2)
+      if (upd > 0.8) arrowHead(pen, [c1x + (P.narrow ? 128 : 178), c1y + 22], [c2x, c1y + 22], 0, CORAL, upd)
+
+      pen.save()
+      pen.globalAlpha = upd
+      if (hl2 > 0) {
+        pen.fillStyle = rgba(MARK, 0.65 * hl2)
+        pen.beginPath()
+        pen.roundRect(c2x - 4, c1y - 4, (P.narrow ? 136 : 192) + 8, 52, 6)
+        pen.fill()
+      }
+      pen.fillStyle = rgba(CORAL, 0.12)
+      pen.beginPath()
+      pen.roundRect(c2x, c1y, P.narrow ? 136 : 192, 44, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(CORAL, 0.75)
+      pen.lineWidth = 1.2
+      pen.stroke()
+
+      pen.fillStyle = rgba(CORAL, 1)
+      pen.beginPath()
+      pen.arc(c2x + 14, c1y + 22, 5, 0, Math.PI * 2)
+      pen.fill()
+      txt(pen, c2x + 26, c1y + 18, '7c2e104', 1, { size: 12, weight: 600, font: MONO, color: CORAL })
+      txt(pen, c2x + 26, c1y + 35, L('A2 재계산 커밋', 'A2 updated commit'), 0.88, { size: 11 })
+      pen.restore()
+    } else {
+      txt(pen, c1x + (P.narrow ? 140 : 194), c1y + 27, L('스크립트 판본 확정 ✓', 'Exact script snapshot ✓'), come * 0.8, { size: 11.5, weight: 600, color: GREEN })
+    }
+    pen.restore()
+  }
+
+  /* ---- 6. 영향 범위 패널 (A2 연결 항목만 재확인, 나머지 유지) ---- */
+
+  function drawScope(pen, time, view) {
+    const come = phase(time, T_INDEX + 1.2, T_INDEX + 2.0)
+    if (come <= 0) return
+    const { x, y, w, h } = P.scope
+    const { L } = view
+    const scan = phase(time, T_SCOPE, T_SCOPE + 1.2)
+    const alertGlow = lit(time, T_SCOPE, T_SCOPE + 3.0)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, P.narrow ? 'blueprint/ ' + L('영향 범위', 'impact') : 'blueprint/ ' + L('연결 항목', 'linked targets'), x + 2, y - 7, come)
+    paper(pen, x, y, w, h, 6, 12)
+
+    // 상단 grep 배너
+    pen.fillStyle = scan > 0 ? rgba(CORAL, 0.12 * scan) : rgba(INK, 0.04)
+    pen.fillRect(x + 1, y + 1, w - 2, 28)
+    txt(pen, x + 10, y + 19, scan > 0.1 ? 'grep -rln "[A2]" blueprint' : L('설계도 문단과 패널 목록', 'Blueprint paragraphs & panels'), 0.95, { size: 11, weight: 600, font: scan > 0.1 ? MONO : P.font, color: scan > 0.1 ? CORAL : TEAL })
+
+    const targets = [
+      { id: 'R1.P1', code: 'A2', desc: L('확정 → 작성', 'Final → Draft'), hit: true },
+      { id: 'R1.P2', code: 'A2', desc: L('제외 기준 비교', 'Cutoff check'), hit: true },
+      { id: 'Fig. 1a', code: 'A2', desc: L('11쌍 선 그래프', '11-pair panel'), hit: true },
+      { id: 'R2.P1', code: 'A3', desc: L('혈청 IL-6 상관', 'IL-6 corr.'), hit: false },
+      { id: 'Fig. 1b', code: 'A3', desc: L('상관 산점도', 'Scatter panel'), hit: false },
+      { id: 'R3.P1', code: 'A4', desc: L('항체 차단 대기', 'Blocking wait'), hit: false },
+    ]
+
+    if (P.narrow) {
+      // 좁은 화면: 왼쪽 열 A2 재확인 3개, 오른쪽 열 유지 3개
+      const colW = (w - 26) / 2
+      targets.forEach((t, i) => {
+        const col = i < 3 ? 0 : 1
+        const row = i % 3
+        const cx = x + 9 + col * (colW + 8)
+        const cy = y + 38 + row * 62
+        const active = t.hit && scan > 0
+        const dim = !t.hit && scan > 0 ? mix(1, 0.48, scan) : 1
+
+        pen.save()
+        pen.globalAlpha = dim
+        if (active && alertGlow > 0) {
+          pen.fillStyle = rgba(MARK, 0.6 * alertGlow)
+          pen.beginPath()
+          pen.roundRect(cx - 2, cy - 2, colW + 4, 56, 6)
+          pen.fill()
+        }
+        pen.fillStyle = active ? rgba(CORAL, 0.1 * scan) : rgba(INK, 0.03)
+        pen.strokeStyle = active ? rgba(CORAL, 0.85 * scan) : rgba(INK, 0.16)
+        pen.lineWidth = active ? 1.4 : 0.8
+        pen.beginPath()
+        pen.roundRect(cx, cy, colW, 52, 5)
+        pen.fill()
+        pen.stroke()
+
+        txt(pen, cx + 8, cy + 19, t.id, 1, { size: 11.5, weight: 600, font: MONO, color: active ? CORAL : INK })
+        badge(pen, cx + colW - 44, cy + 6, `[${t.code}]`, t.hit ? CORAL : BLUE, 1, { h: 17, px: 5, size: 11, filled: active })
+        txt(pen, cx + 8, cy + 40, active ? L('재확인', 'Re-check') : (!t.hit && scan > 0.5 ? L('유지', 'Untouched') : t.desc), 0.9, { size: 11, weight: active ? 600 : 400, color: active ? CORAL : INK })
+        pen.restore()
+      })
+    } else {
+      // 넓은 화면: 세로 6개 카드, 위 3개 A2 재확인 / 아래 3개 A3·A4 유지
+      targets.forEach((t, i) => {
+        const gapExtra = i >= 3 ? 18 : 0
+        const cy = y + 40 + i * 60 + gapExtra
+        const cx = x + 11
+        const cw = w - 22
+        const active = t.hit && scan > 0
+        const dim = !t.hit && scan > 0 ? mix(1, 0.45, scan) : 1
+
+        if (i === 3) {
+          pen.strokeStyle = rgba(INK, 0.14)
+          pen.lineWidth = 1
+          pen.setLineDash([4, 3])
+          pen.beginPath()
+          pen.moveTo(cx, cy - 11)
+          pen.lineTo(cx + cw, cy - 11)
+          pen.stroke()
+          pen.setLineDash([])
+        }
+
+        pen.save()
+        pen.globalAlpha = dim
+        if (active && alertGlow > 0) {
+          pen.fillStyle = rgba(MARK, 0.65 * alertGlow)
+          pen.beginPath()
+          pen.roundRect(cx - 3, cy - 3, cw + 6, 56, 7)
+          pen.fill()
+        }
+        pen.fillStyle = active ? rgba(CORAL, 0.1 * scan) : rgba(INK, 0.03)
+        pen.strokeStyle = active ? rgba(CORAL, 0.85 * scan) : rgba(INK, 0.16)
+        pen.lineWidth = active ? 1.5 : 0.85
+        pen.beginPath()
+        pen.roundRect(cx, cy, cw, 50, 5)
+        pen.fill()
+        pen.stroke()
+
+        txt(pen, cx + 10, cy + 20, t.id, 1, { size: 12, weight: 600, font: MONO, color: active ? CORAL : INK })
+        txt(pen, cx + 10, cy + 39, active ? t.desc : t.desc, 0.82, { size: 11 })
+
+        if (active) {
+          badge(pen, cx + cw - 58, cy + 15, L('재확인', 'Check'), CORAL, scan, { h: 20, px: 8, size: 11 })
+        } else if (!t.hit && scan > 0.3) {
+          badge(pen, cx + cw - 48, cy + 15, L('유지', 'Quiet'), TEAL, scan, { h: 20, px: 8, size: 11, filled: false })
+        } else {
+          badge(pen, cx + cw - 46, cy + 15, `[${t.code}]`, t.hit ? CORAL : BLUE, 1, { h: 19, px: 6, size: 11, filled: false })
+        }
+        pen.restore()
+      })
+    }
+    pen.restore()
+  }
+
+  /* ---- 역추적 선과 영향 연결선 ---- */
+
+  function drawTraces(pen, time) {
+    const { sent, idx, tsv, py, git, scope } = P
+
+    // 1. 문장 [A2] -> index.md A2 (파일 이름을 피해 오른쪽에 연결)
+    const g1 = phase(time, T_INDEX - 0.3, T_INDEX + 0.5)
+    const p1x = P.narrow ? sent.x + 258 : sent.x + 298
+    const p1a = [p1x, sent.y + sent.h]
+    const p1b = [p1x, idx.y]
+    curve(pen, p1a, p1b, 0, g1, rgba(TEAL, 0.85), 1.8)
+    if (g1 > 0.8) arrowHead(pen, p1a, p1b, 0, TEAL, g1)
+    spark(pen, p1a, p1b, 0, (time - T_INDEX + 0.3) / 0.9)
+
+    // 2. index.md -> challenge.tsv (파일 이름 오른쪽 끝을 피해 연결)
+    const g2 = phase(time, T_TSV - 0.3, T_TSV + 0.5)
+    const p2x = P.narrow ? tsv.x + tsv.w - 22 : tsv.x + tsv.w - 26
+    const p2a = [p2x, idx.y + idx.h]
+    const p2b = [p2x, tsv.y]
+    curve(pen, p2a, p2b, 0, g2, rgba(TEAL, 0.85), 1.8)
+    if (g2 > 0.8) arrowHead(pen, p2a, p2b, 0, TEAL, g2)
+    spark(pen, p2a, p2b, 0, (time - T_TSV + 0.3) / 0.9)
+
+    // 3. challenge.tsv -> 02_challenge.py
+    const g3 = phase(time, T_PY - 0.3, T_PY + 0.5)
+    const p3a = [tsv.x + tsv.w, tsv.y + tsv.h * 0.5]
+    const p3b = [py.x, py.y + py.h * 0.5]
+    curve(pen, p3a, p3b, 0, g3, rgba(TEAL, 0.85), 1.8)
+    if (g3 > 0.8) arrowHead(pen, p3a, p3b, 0, TEAL, g3)
+    spark(pen, p3a, p3b, 0, (time - T_PY + 0.3) / 0.9)
+
+    // 4. 02_challenge.py -> git commit 4f95849
+    const g4 = phase(time, T_COMMIT - 0.3, T_COMMIT + 0.5)
+    const p4a = [py.x + py.w * 0.45, py.y + py.h]
+    const p4b = [git.x + git.w * 0.65, git.y]
+    curve(pen, p4a, p4b, -0.05, g4, rgba(TEAL, 0.85), 1.8)
+    if (g4 > 0.8) arrowHead(pen, p4a, p4b, -0.05, TEAL, g4)
+    spark(pen, p4a, p4b, -0.05, (time - T_COMMIT + 0.3) / 0.9)
+
+    // 5. 코드 수정 후 02_challenge.py -> blueprint A2 연결 항목 3개만
+    const g5 = phase(time, T_SCOPE - 0.4, T_SCOPE + 0.8)
+    if (g5 > 0) {
+      if (P.narrow) {
+        const src = [git.x + git.w - 58, git.y + git.h]
+        const dst = [scope.x + scope.w - 58, scope.y]
+        curve(pen, src, dst, 0, g5, rgba(CORAL, 0.9), 2)
+        if (g5 > 0.85) arrowHead(pen, src, dst, 0, CORAL, g5)
+        spark(pen, src, dst, 0, (time - T_SCOPE + 0.2) / 1.0, CORAL)
+      } else {
+        const src = [py.x + py.w, py.y + 38]
+        ;[0, 1, 2].forEach((i) => {
+          const dst = [scope.x, scope.y + 65 + i * 60]
+          const bend = (i - 1) * 0.1
+          curve(pen, src, dst, bend, g5, rgba(CORAL, 0.88), 1.8)
+          if (g5 > 0.85) arrowHead(pen, src, dst, bend, CORAL, g5)
+          spark(pen, src, dst, bend, (time - T_SCOPE + 0.2 - 0.12 * i) / 1.0, CORAL)
+        })
+      }
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawTraces(pen, time)
+    drawSentence(pen, time, view)
+    drawIndexTable(pen, time, view)
+    drawTsv(pen, time, view)
+    drawPy(pen, time, view)
+    drawGit(pen, time, view)
+    drawScope(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 692] : [722, 478]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_INDEX) return L('원고 문장의 숫자 1.13 끝에 붙은 자료 코드 [A2]에서 역추적을 시작한다.', 'Traceback starts from the number 1.13 and code [A2] at the end of a manuscript sentence.')
+      if (time < T_TSV) return L('[A2]는 blueprint/index.md의 자료 코드 표 한 행으로 이어진다.', '[A2] points directly to the A2 row in the result-code table of blueprint/index.md.')
+      if (time < T_PY) return L('그 행이 가리키는 challenge.tsv를 열면 제외 기준 10,000 행에 diff 1.13과 p = 0.0010이 들어 있다.', 'Opening challenge.tsv reveals diff = 1.13 and p = 0.0010 in the min_reads 10,000 row.')
+      if (time < T_COMMIT) return L('표의 스크립트 칸을 따라 02_challenge.py에서 이 값을 계산한 코드를 확인한다.', 'Following the script column leads to 02_challenge.py where the difference and p-value are computed.')
+      if (time < T_UPDATE) return L('커밋 4f95849로 결과를 만든 정확한 코드 판본까지 한 줄로 이어진다.', 'Git commit 4f95849 pins the exact script snapshot that produced the published number.')
+      if (time < T_SCOPE) return L('02_challenge.py를 고쳐 새 커밋 7c2e104를 만들면 색인의 A2 행부터 갱신한다.', 'When 02_challenge.py changes in a new commit 7c2e104, the A2 row in the index updates first.')
+      return L('그다음 [A2]에 연결된 문단과 Fig. 1a만 재확인하고 관련 없는 R2, Fig. 1b, R3은 그대로 둔다.', 'Only the paragraphs and Fig. 1a linked to [A2] light up for re-checking while R2, Fig. 1b and R3 stay untouched.')
+    },
+    alt: ({ L }) =>
+      L(
+        '원고 문장의 1.13 [A2]에서 blueprint/index.md의 A2 행, challenge.tsv, 02_challenge.py, Git 커밋 4f95849까지 역추적한다. 코드가 7c2e104로 바뀌면 A2에 연결된 R1.P1, R1.P2, Fig. 1a만 재확인 대상으로 강조되고 R2.P1, Fig. 1b, R3.P1은 유지된다.',
+        'Traces 1.13 [A2] backward through blueprint/index.md, challenge.tsv, 02_challenge.py and Git commit 4f95849. When the code updates to 7c2e104, only R1.P1, R1.P2 and Fig. 1a linked to A2 are flagged for re-checking while R2.P1, Fig. 1b and R3.P1 remain quiet.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

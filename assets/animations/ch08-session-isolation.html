@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>세션 격리와 독립 검토</title>
+</head>
+<body>
+<noscript><img src="ch08-session-isolation.png" alt="정하는 세션이 사람 결정과 하지 않을 일을 적은 brief.md를 만들고, 실행 세션이 지시서 범위 안에서 Fig. 1을 만든 뒤, 배경 서사와 원하는 결론이 차단된 독립 검토 세션이 score.tsv와 Fig. 1만 열어 불일치를 찾아내는 그림" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 8장. 위임과 독립 검토.
+ *
+ * 세 개의 격리된 세션 작업 공간을 나란히 보여 준다.
+ * 1) 정하는 세션: 사람 결정 원문("B07은 뺍니다")과 하지 않을 일(색·축 수정 금지)을 brief.md에 적는다.
+ * 2) 실행 세션: 이전 대화 없이 brief.md만 받아 정해진 범위(fig1-check/) 안에서 Fig. 1을 만든다.
+ * 3) 독립 검토 세션: 배경 설명과 원하는 결론을 경계에서 차단하고 원자료 score.tsv와 Fig. 1만 열어
+ *    기준 10,000 미달 행(B07, B03-L-2)과의 불일치를 인계 전에 잡아낸다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // examples/neuroimmune-lab/shared/papers/microglia-lps/fig1_values.tsv의 실제 11쌍 + B07 불일치 쌍
+  const PAIRS_11 = [
+    [12.48, 12.89], [12.49, 14.02], [12.39, 13.37], [12.44, 14.19],
+    [12.39, 13.77], [12.42, 13.54], [12.37, 13.25], [12.27, 14.05],
+    [12.35, 13.41], [12.44, 13.80], [12.57, 12.73],
+  ]
+  const B07_STRAY = [11.59, 13.75] // 5,000 기준에서 포함되는 B07 쌍 (10,000 기준에서는 제외)
+
+  // 시각(초)
+  const T_PLAN = 0.4
+  const T_PASS1 = 8.8
+  const T_EXEC = 10.6
+  const T_PASS2 = 18.6
+  const T_REV = 20.4
+  const T_CATCH = 25.0
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 788 : 470
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        p1: { x: 12, y: 14, w: 326, h: 222 },
+        w1y: 252,
+        p2: { x: 12, y: 270, w: 326, h: 214 },
+        w2y: 500,
+        p3: { x: 12, y: 518, w: 326, h: 256 },
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        p1: { x: 14, y: 20, w: 216, h: 432 },
+        w1x: 241,
+        p2: { x: 253, y: 20, w: 216, h: 432 },
+        w2x: 480,
+        p3: { x: 492, y: 20, w: 216, h: 432 },
+      }
+    }
+  }
+
+  function txt(pen, x, y, str, alpha, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0 || !str) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function sheet(pen, x, y, w, h, r = 6, alpha = 1, border = INK, borderA = 0.17) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.shadowColor = 'rgba(28,52,56,0.16)'
+    pen.shadowBlur = 10
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(border, borderA)
+    pen.lineWidth = 0.9
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+    pen.restore()
+  }
+
+  function workspaceFrame(pen, rect, color, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = 'rgba(255,255,255,0.52)'
+    pen.beginPath()
+    pen.roundRect(rect.x, rect.y, rect.w, rect.h, 10)
+    pen.fill()
+    pen.strokeStyle = rgba(color, 0.42)
+    pen.lineWidth = 1.2
+    pen.stroke()
+    pen.restore()
+  }
+
+  function pill(pen, x, y, str, color, alpha, { size = 11, solid = false } = {}) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = 19
+    pen.fillStyle = rgba(color, solid ? 1 : 0.14)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 9.5)
+    pen.fill()
+    if (!solid) {
+      pen.strokeStyle = rgba(color, 0.5)
+      pen.lineWidth = 0.9
+      pen.stroke()
+    }
+    pen.fillStyle = solid ? '#fff' : rgba(color, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + 13.5)
+    pen.restore()
+    return w
+  }
+
+  function highlight(pen, x, y, w, h, alpha) {
+    if (alpha <= 0) return
+    pen.fillStyle = rgba(MARK, alpha)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 4)
+    pen.fill()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, time, busy, alpha, bodyColor, scale = 0.56) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.0 * Math.sin(1.7 * time + x * 0.03))
+    pen.scale(scale, scale)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.45 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 38 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(bodyColor, 1)
+    pen.lineWidth = 2.4
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, bodyColor)
+    pen.fillStyle = rgba(bodyColor, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9 + x * 0.07) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 미니 Fig. 1 페어드 플롯 ---- */
+
+  function drawFig1Plot(pen, x, y, w, h, prog, showBug, view) {
+    sheet(pen, x, y, w, h, 5, 1)
+    txt(pen, x + 10, y + 18, 'Fig. 1', 1, { size: 11.5, weight: 600, font: MONO, color: BLUE })
+    txt(pen, x + w - 10, y + 18, view.L('식염수 vs LPS', 'Saline vs LPS'), 0.72, { size: 11, align: 'right' })
+
+    const axL = x + 28
+    const axR = x + w - 18
+    const axT = y + 30
+    const axB = y + h - 24
+    const xS = mix(axL, axR, 0.22)
+    const xL = mix(axL, axR, 0.78)
+    const mapY = (v) => mix(axB, axT, clamp((v - 11.4) / (14.4 - 11.4)))
+
+    pen.strokeStyle = rgba(INK, 0.35)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.moveTo(axL, axT)
+    pen.lineTo(axL, axB)
+    pen.lineTo(axR, axB)
+    pen.stroke()
+
+    txt(pen, xS, axB + 15, view.L('식염수', 'Saline'), 0.8, { size: 11, align: 'center' })
+    txt(pen, xL, axB + 15, 'LPS', 0.8, { size: 11, align: 'center' })
+
+    const nShow = Math.floor(prog * PAIRS_11.length + 0.001)
+    PAIRS_11.forEach(([s, l], i) => {
+      if (i >= nShow) return
+      const isB03 = i === 2
+      const lVal = isB03 ? l - 0.14 : l // B03-L-2 포함으로 미세 어긋남
+      pen.strokeStyle = isB03 && showBug > 0.3 ? rgba(CORAL, 0.9 * showBug) : rgba(INK, 0.3)
+      pen.lineWidth = isB03 && showBug > 0.3 ? 1.8 : 1.1
+      pen.beginPath()
+      pen.moveTo(xS, mapY(s))
+      pen.lineTo(xL, mapY(lVal))
+      pen.stroke()
+      dotAt(pen, xS, mapY(s), 2.8, BLUE)
+      dotAt(pen, xL, mapY(lVal), 2.8, isB03 && showBug > 0.3 ? CORAL : DEEP)
+    })
+
+    // B07 쌍 (5,000 기준에서 슬쩍 섞인 12번째 쌍)
+    if (prog > 0.88) {
+      const a = phase(prog, 0.88, 1)
+      const [s, l] = B07_STRAY
+      pen.save()
+      pen.globalAlpha = a
+      pen.strokeStyle = showBug > 0.2 ? rgba(CORAL, 0.95) : rgba(INK, 0.4)
+      pen.lineWidth = showBug > 0.2 ? 2.1 : 1.2
+      pen.setLineDash(showBug > 0.2 ? [3, 2] : [])
+      pen.beginPath()
+      pen.moveTo(xS, mapY(s))
+      pen.lineTo(xL, mapY(l))
+      pen.stroke()
+      pen.setLineDash([])
+      dotAt(pen, xS, mapY(s), showBug > 0.2 ? 3.8 : 2.8, showBug > 0.2 ? CORAL : BLUE)
+      dotAt(pen, xL, mapY(l), showBug > 0.2 ? 3.8 : 2.8, showBug > 0.2 ? CORAL : DEEP)
+      if (showBug > 0.2) {
+        txt(pen, xS + 8, mapY(s) + 4, 'B07?', showBug, { size: 11, weight: 600, color: CORAL })
+      }
+      pen.restore()
+    }
+  }
+
+  /* ---- 1. 정하는 세션 ---- */
+
+  function drawPlanSession(pen, time, view) {
+    const r = P.p1
+    const come = phase(time, T_PLAN, T_PLAN + 0.7)
+    workspaceFrame(pen, r, TEAL, come)
+
+    const busy = lit(time, T_PLAN + 0.6, T_PASS1)
+    robot(pen, r.x + 28, r.y + 30, time, busy, come, TEAL, 0.56)
+    txt(pen, r.x + 54, r.y + 26, view.L('1. 정하는 세션', '1. Planning session'), come, { size: 12, weight: 600, color: TEAL })
+    txt(pen, r.x + 54, r.y + 42, view.L('지시서 작성', 'Writes brief.md'), 0.72 * come, { size: 11 })
+
+    // brief.md 문서
+    const bx = r.x + 12
+    const by = r.y + (P.narrow ? 56 : 64)
+    const bw = r.w - 24
+    const bh = P.narrow ? 154 : 300
+    const briefIn = phase(time, T_PLAN + 0.8, T_PLAN + 1.4)
+    sheet(pen, bx, by, bw, bh, 5, briefIn, TEAL, 0.38)
+    txt(pen, bx + 10, by + 20, 'brief.md', briefIn, { size: 12, weight: 600, font: MONO, color: TEAL })
+
+    const s1 = phase(time, T_PLAN + 1.6, T_PLAN + 2.4)
+    const s2 = phase(time, T_PLAN + 3.4, T_PLAN + 4.2)
+    const s3 = phase(time, T_PLAN + 5.2, T_PLAN + 6.0)
+
+    if (P.narrow) {
+      // 2열 압축 배치 (글자 >= 11px 유지)
+      if (lit(time, T_PLAN + 1.6, T_PLAN + 3.4) > 0) highlight(pen, bx + 8, by + 28, bw - 16, 36, 0.45 * lit(time, T_PLAN + 1.6, T_PLAN + 3.4))
+      txt(pen, bx + 10, by + 42, view.L('사람 결정 (원문):', 'User decision:'), s1, { size: 11, weight: 600, color: TEAL })
+      txt(pen, bx + 114, by + 42, view.L('"B07은 뺍니다"', '"Exclude B07"'), s1, { size: 11.5, weight: 600 })
+      txt(pen, bx + 10, by + 62, view.L('제외 기준: 서열 ≥ 10,000 (plan:20, 11쌍)', 'Cutoff: reads ≥ 10,000 (plan:20, 11 pairs)'), s2, { size: 11 })
+
+      if (lit(time, T_PLAN + 5.2, T_PASS1) > 0) highlight(pen, bx + 8, by + 74, bw - 16, 44, 0.45 * lit(time, T_PLAN + 5.2, T_PASS1))
+      txt(pen, bx + 10, by + 90, view.L('하지 않을 일:', 'Do not:'), s3, { size: 11, weight: 600, color: CORAL })
+      txt(pen, bx + 90, by + 90, view.L('× 색, 글자, 축 수정 금지', '× No color/axis edits'), s3, { size: 11, color: CORAL })
+      txt(pen, bx + 10, by + 110, view.L('× 원본 스크립트 수정 금지, fig1-check/만 출력', '× Keep scripts untouched, output in fig1-check/'), s3 * 0.9, { size: 11 })
+      txt(pen, bx + 10, by + 136, view.L('이전 대화는 이 세션 안에만 머묾', 'Prior chat stays inside this session'), s3 * 0.72, { size: 11, color: INK })
+    } else {
+      // 세로 상세 배치
+      if (lit(time, T_PLAN + 1.6, T_PLAN + 3.4) > 0) highlight(pen, bx + 6, by + 30, bw - 12, 62, 0.45 * lit(time, T_PLAN + 1.6, T_PLAN + 3.4))
+      txt(pen, bx + 10, by + 45, view.L('사람 결정 (원문)', 'User decision (verbatim)'), s1, { size: 11, weight: 600, color: TEAL })
+      txt(pen, bx + 10, by + 65, view.L('"B07은 뺍니다"', '"Exclude B07."'), s1, { size: 12, weight: 600 })
+      txt(pen, bx + 10, by + 83, view.L('책임자 2026-09-09', 'PI 2026-09-09'), 0.72 * s1, { size: 11 })
+
+      if (lit(time, T_PLAN + 3.4, T_PLAN + 5.2) > 0) highlight(pen, bx + 6, by + 100, bw - 12, 62, 0.45 * lit(time, T_PLAN + 3.4, T_PLAN + 5.2))
+      txt(pen, bx + 10, by + 116, view.L('입력과 기준 (파일:줄)', 'Input & cutoff (file:line)'), s2, { size: 11, weight: 600, color: TEAL })
+      txt(pen, bx + 10, by + 136, view.L('서열 ≥ 10,000 (11쌍)', 'Reads ≥ 10,000 (11 pairs)'), s2, { size: 11.5, weight: 500 })
+      txt(pen, bx + 10, by + 154, 'plan-analysis.md:20', 0.75 * s2, { size: 11, font: MONO, color: TEAL })
+
+      if (lit(time, T_PLAN + 5.2, T_PASS1) > 0) highlight(pen, bx + 6, by + 172, bw - 12, 74, 0.45 * lit(time, T_PLAN + 5.2, T_PASS1))
+      txt(pen, bx + 10, by + 188, view.L('하지 않을 일', 'Do not do'), s3, { size: 11.5, weight: 600, color: CORAL })
+      txt(pen, bx + 10, by + 208, view.L('× 색, 글자, 축 수정', '× Edit color/font/axes'), s3, { size: 11, color: CORAL })
+      txt(pen, bx + 10, by + 226, view.L('× analysis/ 원본 수정', '× Edit analysis/ scripts'), s3, { size: 11, color: CORAL })
+
+      txt(pen, bx + 10, by + 260, view.L('멈춤 조건: 쌍 ≠ 11', 'Stop if pairs ≠ 11'), s3, { size: 11, weight: 600, color: PLUM })
+      txt(pen, bx + 10, by + 280, view.L('출력: fig1-check/만', 'Out: fig1-check/ only'), s3 * 0.85, { size: 11 })
+
+      // 하단: 이전 대화 머무름 표시
+      const chatBox = r.y + r.h - 54
+      pen.fillStyle = rgba(INK, 0.06 * come)
+      pen.beginPath()
+      pen.roundRect(bx, chatBox, bw, 42, 5)
+      pen.fill()
+      txt(pen, bx + 10, chatBox + 17, view.L('긴 논의, 배경 대화', 'Background discussion'), 0.7 * come, { size: 11, weight: 600 })
+      txt(pen, bx + 10, chatBox + 33, view.L('이 벽을 넘지 않음', 'Does not cross wall'), 0.7 * come, { size: 11, color: CORAL })
+    }
+  }
+
+  /* ---- 격리 경계선 ---- */
+
+  function drawWalls(pen, time, view) {
+    const p1 = phase(time, T_PASS1, T_PASS1 + 1.1)
+    const p2 = phase(time, T_PASS2, T_PASS2 + 1.1)
+
+    if (P.narrow) {
+      // 가로 격리선 1
+      pen.save()
+      pen.strokeStyle = rgba(INK, 0.35)
+      pen.lineWidth = 1.4
+      pen.setLineDash([5, 4])
+      pen.beginPath()
+      pen.moveTo(14, P.w1y)
+      pen.lineTo(336, P.w1y)
+      pen.stroke()
+      pen.setLineDash([])
+      pen.restore()
+      if (p1 > 0) {
+        pill(pen, 26, P.w1y - 10, view.L('brief.md만 전달', 'brief.md only'), TEAL, p1, { size: 11, solid: true })
+        pill(pen, 152, P.w1y - 10, view.L('× 이전 대화 차단', '× Chat blocked'), CORAL, p1, { size: 11, solid: false })
+      }
+
+      // 가로 격리선 2
+      pen.save()
+      pen.strokeStyle = rgba(INK, 0.35)
+      pen.lineWidth = 1.4
+      pen.setLineDash([5, 4])
+      pen.beginPath()
+      pen.moveTo(14, P.w2y)
+      pen.lineTo(336, P.w2y)
+      pen.stroke()
+      pen.setLineDash([])
+      pen.restore()
+      if (p2 > 0) {
+        pill(pen, 18, P.w2y - 10, view.L('score.tsv + Fig. 1만', 'score.tsv + Fig. 1'), BLUE, p2, { size: 11, solid: true })
+        pill(pen, 174, P.w2y - 10, view.L('× 배경, 결론 차단', '× Narrative blocked'), CORAL, p2, { size: 11, solid: false })
+      }
+    } else {
+      // 세로 격리선 1, 2
+      for (const [wx, tPass, col] of [[P.w1x, p1, TEAL], [P.w2x, p2, BLUE]]) {
+        pen.save()
+        pen.strokeStyle = rgba(INK, 0.32)
+        pen.lineWidth = 1.4
+        pen.setLineDash([5, 4])
+        pen.beginPath()
+        pen.moveTo(wx, 24)
+        pen.lineTo(wx, 448)
+        pen.stroke()
+        pen.setLineDash([])
+        if (tPass > 0) {
+          // 통과 화살표 점
+          pen.strokeStyle = rgba(col, 0.9 * tPass)
+          pen.lineWidth = 2.4
+          pen.beginPath()
+          pen.moveTo(wx - 12, 168)
+          pen.lineTo(wx + 12, 168)
+          pen.stroke()
+          dotAt(pen, wx + 12, 168, 3.2, col)
+        }
+        pen.restore()
+      }
+    }
+  }
+
+  /* ---- 2. 실행 세션 ---- */
+
+  function drawExecSession(pen, time, view) {
+    const r = P.p2
+    const come = phase(time, T_PASS1 + 0.4, T_PASS1 + 1.1)
+    if (come <= 0) return
+    workspaceFrame(pen, r, BLUE, come)
+
+    const busy = lit(time, T_EXEC, T_PASS2)
+    robot(pen, r.x + 28, r.y + 30, time, busy, come, BLUE, 0.56)
+    txt(pen, r.x + 54, r.y + 26, view.L('2. 실행 세션', '2. Execution session'), come, { size: 12, weight: 600, color: BLUE })
+    txt(pen, r.x + 54, r.y + 42, view.L('brief.md만 읽고 실행', 'Reads brief.md only'), 0.72 * come, { size: 11 })
+
+    const scopeIn = phase(time, T_EXEC, T_EXEC + 0.7)
+    const figProg = clamp((time - (T_EXEC + 1.2)) / 5.4)
+    const showBug = phase(time, T_CATCH, T_CATCH + 0.8)
+
+    if (P.narrow) {
+      // 왼쪽: 범위 준수 체크 / 오른쪽: Fig. 1 플롯
+      const sx = r.x + 10
+      const sy = r.y + 56
+      sheet(pen, sx, sy, 144, 146, 5, scopeIn, BLUE, 0.35)
+      if (lit(time, T_EXEC, T_EXEC + 2.2) > 0) highlight(pen, sx + 6, sy + 6, 132, 30, 0.4 * lit(time, T_EXEC, T_EXEC + 2.2))
+      txt(pen, sx + 10, sy + 22, view.L('지시서 범위 준수', 'Strict brief scope'), scopeIn, { size: 11, weight: 600, color: BLUE })
+      txt(pen, sx + 10, sy + 46, view.L('✓ fig1-check/만', '✓ fig1-check/ only'), scopeIn, { size: 11, color: GREEN })
+      txt(pen, sx + 10, sy + 66, view.L('✓ 색, 축 유지', '✓ Keep style/axes'), scopeIn, { size: 11, color: GREEN })
+      txt(pen, sx + 10, sy + 86, view.L('✓ 원본 파일 보존', '✓ Originals intact'), scopeIn, { size: 11, color: GREEN })
+      txt(pen, sx + 10, sy + 114, view.L('산출물: Fig. 1', 'Output: Fig. 1'), phase(time, T_EXEC + 2.0, T_EXEC + 2.6), { size: 11, weight: 600, color: INK })
+      txt(pen, sx + 10, sy + 132, view.L('(표본 수 미검증)', '(unverified cutoff)'), phase(time, T_EXEC + 5.5, T_EXEC + 6.2) * 0.8, { size: 11, color: CORAL })
+
+      if (figProg > 0) {
+        drawFig1Plot(pen, r.x + 162, sy, 154, 146, figProg, showBug, view)
+      }
+    } else {
+      const bx = r.x + 12
+      const bw = r.w - 24
+      // 상단 범위 준수 카드
+      sheet(pen, bx, r.y + 64, bw, 96, 5, scopeIn, BLUE, 0.35)
+      if (lit(time, T_EXEC, T_EXEC + 2.2) > 0) highlight(pen, bx + 6, r.y + 70, bw - 12, 26, 0.42 * lit(time, T_EXEC, T_EXEC + 2.2))
+      txt(pen, bx + 10, r.y + 85, view.L('입력: brief.md만 수신', 'Input: brief.md only'), scopeIn, { size: 11.5, weight: 600, color: BLUE })
+      txt(pen, bx + 10, r.y + 106, view.L('✓ fig1-check/에만 생성', '✓ Write fig1-check/ only'), scopeIn, { size: 11, color: GREEN })
+      txt(pen, bx + 10, r.y + 125, view.L('✓ 색, 글자, 축 수정 안 함', '✓ No style/axis edits'), scopeIn, { size: 11, color: GREEN })
+      txt(pen, bx + 10, r.y + 144, view.L('✓ 원본 스크립트 미변경', '✓ Keep analysis/ intact'), scopeIn, { size: 11, color: GREEN })
+
+      // Fig. 1 생성
+      const figIn = phase(time, T_EXEC + 1.0, T_EXEC + 1.6)
+      if (figIn > 0) {
+        pen.save()
+        pen.globalAlpha *= figIn
+        drawFig1Plot(pen, bx, r.y + 170, bw, 188, figProg, showBug, view)
+        pen.restore()
+      }
+
+      // 하단: 검토로 넘길 산출물
+      const outReady = phase(time, T_EXEC + 5.8, T_EXEC + 6.6)
+      if (outReady > 0) {
+        pen.fillStyle = rgba(BLUE, 0.1 * outReady)
+        pen.beginPath()
+        pen.roundRect(bx, r.y + 368, bw, 50, 5)
+        pen.fill()
+        txt(pen, bx + 10, r.y + 388, view.L('산출물: Fig. 1 (12쌍 표기)', 'Output: Fig. 1 (12 pairs)'), outReady, { size: 11, weight: 600, color: INK })
+        txt(pen, bx + 10, r.y + 407, view.L('기본 옵션 5,000이 섞임', 'Default 5,000 slipped in'), outReady * mix(0.65, 1, showBug), { size: 11, color: showBug > 0.3 ? CORAL : INK })
+      }
+    }
+  }
+
+  /* ---- 3. 독립 검토 세션 ---- */
+
+  function drawReviewSession(pen, time, view) {
+    const r = P.p3
+    const come = phase(time, T_PASS2 + 0.4, T_PASS2 + 1.1)
+    if (come <= 0) return
+    workspaceFrame(pen, r, PLUM, come)
+
+    const busy = lit(time, T_REV, END - 0.5)
+    robot(pen, r.x + 28, r.y + 30, time, busy, come, PLUM, 0.56)
+    txt(pen, r.x + 54, r.y + 26, view.L('3. 독립 검토 세션', '3. Independent review'), come, { size: 12, weight: 600, color: PLUM })
+    txt(pen, r.x + 54, r.y + 42, view.L('원자료와 그림만 대조', 'Raw data + Fig. 1 only'), 0.72 * come, { size: 11 })
+
+    const bx = r.x + 12
+    const bw = r.w - 24
+
+    // 배경·원하는 결론 차단 배지
+    const blkIn = phase(time, T_REV - 0.2, T_REV + 0.5)
+    const blkY = r.y + (P.narrow ? 54 : 62)
+    pen.fillStyle = rgba(CORAL, 0.1 * blkIn)
+    pen.beginPath()
+    pen.roundRect(bx, blkY, bw, P.narrow ? 28 : 42, 5)
+    pen.fill()
+    pen.strokeStyle = rgba(CORAL, 0.45 * blkIn)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    if (P.narrow) {
+      txt(pen, bx + 10, blkY + 18, view.L('× 배경 서사 없음, 원하는 결론("잘 됨") 차단', '× No backstory, desired conclusion blocked'), blkIn, { size: 11, weight: 600, color: CORAL })
+    } else {
+      txt(pen, bx + 10, blkY + 17, view.L('× 배경 서사 전달 안 함', '× No background story'), blkIn, { size: 11, weight: 600, color: CORAL })
+      txt(pen, bx + 10, blkY + 34, view.L('× "잘 된 것 같다" 차단', '× Desired verdict blocked'), blkIn * 0.9, { size: 11, color: CORAL })
+    }
+
+    // score.tsv 원자료 카드
+    const tsvIn = phase(time, T_REV + 0.8, T_REV + 1.5)
+    const scanTsv = lit(time, T_REV + 1.4, T_CATCH + 0.5)
+    const catchIn = phase(time, T_CATCH, T_CATCH + 0.8)
+    const tsvY = blkY + (P.narrow ? 36 : 52)
+    const tsvH = P.narrow ? 88 : 132
+
+    if (tsvIn > 0) {
+      sheet(pen, bx, tsvY, bw, tsvH, 5, tsvIn, TEAL, 0.35)
+      txt(pen, bx + 10, tsvY + 18, 'score.tsv', tsvIn, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      txt(pen, bx + bw - 10, tsvY + 18, view.L('기준 ≥10,000', '≥10,000'), tsvIn * 0.8, { size: 11, align: 'right', color: TEAL })
+
+      const rows = P.narrow
+        ? [
+            ['B03-L-2', '8,350 (<10k)', true],
+            ['B07-S-1 / S-2', '6,120, 7,480 (<10k)', true],
+            [view.L('기준 충족', 'Valid pairs'), view.L('11쌍 (45개 라이브러리)', '11 pairs (45 libs)'), false],
+          ]
+        : [
+            ['B01-S-1', '44,174', false],
+            ['B03-L-2', '8,350', true],
+            ['B07-S-1', '6,120', true],
+            ['B07-S-2', '7,480', true],
+          ]
+      rows.forEach(([id, val, low], i) => {
+        const ry = tsvY + (P.narrow ? 38 + i * 20 : 38 + i * 19)
+        if (low && scanTsv > 0) highlight(pen, bx + 6, ry - 13, bw - 12, 17, 0.58 * scanTsv)
+        if (low && catchIn > 0) {
+          pen.fillStyle = rgba(CORAL, 0.14 * catchIn)
+          pen.beginPath()
+          pen.roundRect(bx + 6, ry - 13, bw - 12, 17, 3)
+          pen.fill()
+        }
+        txt(pen, bx + 10, ry, id, tsvIn, { size: 11, weight: low ? 600 : 400, font: i === 2 && P.narrow ? P.font : MONO, color: low ? CORAL : INK })
+        txt(pen, bx + bw - 10, ry, val, tsvIn, { size: 11, weight: low ? 600 : 500, align: 'right', font: i === 2 && P.narrow ? P.font : MONO, color: low ? CORAL : GREEN })
+      })
+      if (!P.narrow) {
+        txt(pen, bx + 10, tsvY + tsvH - 12, view.L('원자료 충족: 11쌍 (B07 제외)', 'Raw valid: 11 pairs (no B07)'), phase(time, T_REV + 2.8, T_REV + 3.4), { size: 11, weight: 600, color: GREEN })
+      }
+    }
+
+    // 불일치 검출 및 인계 전 차단 카드
+    if (catchIn > 0) {
+      const cy = tsvY + tsvH + (P.narrow ? 8 : 12)
+      const ch = P.narrow ? 60 : 172
+      sheet(pen, bx, cy, bw, ch, 5, catchIn, CORAL, 0.72)
+      if (lit(time, T_CATCH, END - 0.5) > 0) highlight(pen, bx + 6, cy + 6, bw - 12, 24, 0.45 * lit(time, T_CATCH, END - 0.5))
+
+      if (P.narrow) {
+        pill(pen, bx + 10, cy + 8, view.L('불일치 검출, 인계 전 차단', 'Mismatch caught, hold handoff'), CORAL, catchIn, { size: 11, solid: true })
+        txt(pen, bx + 10, cy + 47, view.L('Fig. 1(12쌍) ≠ score.tsv(11쌍), B07, B03 불일치', 'Fig. 1 (12) ≠ score.tsv (11), B07 & B03 off'), catchIn, { size: 11, weight: 600, color: CORAL })
+      } else {
+        pill(pen, bx + 10, cy + 10, view.L('불일치 검출', 'Mismatch caught'), CORAL, catchIn, { size: 11, solid: true })
+        txt(pen, bx + 10, cy + 50, view.L('score.tsv: 11쌍', 'score.tsv: 11 pairs'), catchIn, { size: 11.5, weight: 600, color: GREEN })
+        txt(pen, bx + 10, cy + 70, view.L('Fig. 1: 12쌍 (불일치)', 'Fig. 1: 12 pairs (diff)'), catchIn, { size: 11.5, weight: 600, color: CORAL })
+        txt(pen, bx + 10, cy + 94, view.L('• B07 포함 (기준 미달)', '• B07 included (<10k)'), catchIn, { size: 11, color: CORAL })
+        txt(pen, bx + 10, cy + 112, view.L('• B03 LPS 값 차이', '• B03 LPS value off'), catchIn, { size: 11, color: CORAL })
+
+        // 인계 전 차단 배너
+        pen.fillStyle = rgba(PLUM, 0.14 * catchIn)
+        pen.beginPath()
+        pen.roundRect(bx + 10, cy + 128, bw - 20, 32, 5)
+        pen.fill()
+        pen.strokeStyle = rgba(PLUM, 0.65 * catchIn)
+        pen.lineWidth = 1.1
+        pen.stroke()
+        txt(pen, bx + bw / 2, cy + 148, view.L('인계 전 수정 요청', 'Fix before handoff'), catchIn, { size: 11.5, weight: 600, align: 'center', color: PLUM })
+      }
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawPlanSession(pen, time, view)
+    drawWalls(pen, time, view)
+    drawExecSession(pen, time, view)
+    drawReviewSession(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 788] : [722, 470]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_PASS1) return L('정하는 세션은 사람이 말한 결정 원문과 제외 기준, 하지 않을 일을 brief.md에 적는다. 앞선 논의는 이 세션 안에 머문다.', 'The planning session writes the verbatim user decision, cutoff, and do-not list into brief.md while keeping background chat inside.')
+      if (time < T_PASS2) return L('실행 세션은 brief.md만 받아 정해진 폴더 안에서 색과 축을 건드리지 않고 Fig. 1을 만든다.', 'The execution session receives only brief.md and builds Fig. 1 inside the allowed folder without altering styles or scripts.')
+      if (time < T_CATCH) return L('독립 검토 세션에는 배경 설명과 원하는 결론을 넘기지 않는다. 원자료 score.tsv와 Fig. 1만 열어 직접 대조한다.', 'The independent review session receives no backstory or desired verdict. It opens only raw score.tsv and Fig. 1.')
+      return L('독립 검토 세션이 score.tsv의 10,000 미만 행을 대조해 B07 포함과 B03 값 차이를 인계 전에 잡아낸다.', 'Cross-checking raw score.tsv against Fig. 1 catches the B07 inclusion and B03 discrepancy before handoff.')
+    },
+    alt: ({ L }) =>
+      L(
+        '세 개의 격리된 세션 작업 공간이 나란히 놓인다. 정하는 세션이 사람 결정 원문과 하지 않을 일을 brief.md에 적고, 실행 세션이 지시서 범위 안에서 Fig. 1을 만든다. 배경 설명과 원하는 결론이 차단된 독립 검토 세션은 score.tsv와 Fig. 1만 열어 B07과 B03의 불일치를 인계 전에 잡아낸다.',
+        'Three isolated session workspaces sit side by side: the planning session writes verbatim user decisions and do-not constraints into brief.md, the execution session builds Fig. 1 strictly inside the brief, and the independent review session (with backstory and desired conclusion blocked) opens only score.tsv and Fig. 1 to catch the B07 and B03 mismatch before handoff.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

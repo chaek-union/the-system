@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>뜻이 갈린 낱말을 나누고 되묻는 낱말에서 멈추는 과정</title>
+</head>
+<body>
+<noscript><img src="ch03-ontology-split.png" alt="샘플이라는 말이 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈렸다가 ontology.md에서 세 낱말로 나뉘고, 최종본 요청에서는 에이전트가 파일을 열지 않고 멈춰 되묻는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 3장. 온톨로지와 되묻는 낱말.
+ *
+ * 왼쪽(1부): "샘플이 몇 개인가요?"라는 물음에 세 대화에서 마우스 24마리, 뇌 절편 72장,
+ * 라이브러리 48개라는 서로 다른 답이 돌아온다. ontology.md 표에 세 낱말을 나누어 적으면
+ * 대상과 표본 수(마우스 개체 24마리)가 분명해진다.
+ * 오른쪽(2부): "최종본 보내 주세요" 요청이 들어오면 에이전트는 되묻는 낱말 표에서 최종본을
+ * 확인하고 세 파일(작업본, 발표본, 제출본)에 손대지 않은 채 멈춰 어느 파일인지 묻는다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const UNIT_HUE = [CORAL, BLUE, PURPLE]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (time, from, to) => phase(time, from, from + 0.35) * (1 - phase(time, to, to + 0.45))
+
+  // 시각(초)
+  const T_SPLIT = 2.0
+  const T_CONFLICT = 5.4
+  const T_ONTO = 8.4
+  const T_ROWS = 10.2
+  const T_ASK_TAB = 15.8
+  const T_FINAL_REQ = 17.6
+  const T_HALT = 21.0
+  const T_CLARIFY = 23.6
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 700 : 476
+
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        act1: { x: 10, y: 10, w: 330, h: 320 },
+        qSample: [175, 56],
+        replies: [
+          { x: 20, y: 84, w: 98, h: 66 },
+          { x: 126, y: 84, w: 98, h: 66 },
+          { x: 232, y: 84, w: 98, h: 66 },
+        ],
+        onto: { x: 20, y: 176, w: 310, h: 142 },
+        act2: { x: 10, y: 342, w: 330, h: 348 },
+        askTab: { x: 20, y: 374, w: 310, h: 66 },
+        finalReq: [175, 464],
+        agent: [76, 536],
+        barrierX: 156,
+        filesX: 194,
+        filesY: 488,
+        clarify: { x: 20, y: 612, w: 310, h: 68 },
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        act1: { x: 12, y: 12, w: 368, h: 452 },
+        qSample: [196, 62],
+        replies: [
+          { x: 24, y: 98, w: 108, h: 86 },
+          { x: 142, y: 98, w: 108, h: 86 },
+          { x: 260, y: 98, w: 108, h: 86 },
+        ],
+        onto: { x: 24, y: 224, w: 344, h: 226 },
+        act2: { x: 392, y: 12, w: 318, h: 452 },
+        askTab: { x: 406, y: 48, w: 290, h: 92 },
+        finalReq: [551, 172],
+        agent: [460, 260],
+        barrierX: 550,
+        filesX: 584,
+        filesY: 202,
+        clarify: { x: 406, y: 342, w: 290, h: 108 },
+      }
+    }
+  }
+
+  function text(pen, str, x, y, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 10, fill = '#fff') {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, w, h, fill, stroke, label, alpha, { size = 11, color = INK, weight = 600 } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    if (stroke) {
+      pen.strokeStyle = stroke
+      pen.lineWidth = 1
+      pen.stroke()
+    }
+    text(pen, label, x + w / 2, y + h / 2 + size * 0.36, 1, { size, weight, align: 'center', color })
+    pen.restore()
+  }
+
+  /* 글자 폭을 직접 재서 강조 상자를 정확히 맞추는 어두운 말풍선 */
+  function darkHighlightPill(pen, cx, cy, w, h, before, target, after, alpha, glow, size = 12) {
+    if (alpha <= 0) return
+    const x = cx - w / 2
+    const y = cy - h / 2
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = rgba(INK, 0.96)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+
+    pen.font = `600 ${size}px ${P.font}`
+    pen.textAlign = 'left'
+    const bw = pen.measureText(before).width
+    const tw = pen.measureText(target).width
+    const aw = pen.measureText(after).width
+    const startX = cx - (bw + tw + aw) / 2
+    const ty = y + h / 2 + size * 0.35
+
+    if (glow > 0.05) {
+      pen.fillStyle = rgba(MARK, 0.95 * glow)
+      pen.beginPath()
+      pen.roundRect(startX + bw - 3, y + 4, tw + 6, h - 8, 5)
+      pen.fill()
+    }
+    pen.fillStyle = '#fff'
+    if (before) pen.fillText(before, startX, ty)
+    pen.fillStyle = glow > 0.45 ? rgba(INK, 1) : '#fff'
+    pen.fillText(target, startX + bw, ty)
+    pen.fillStyle = '#fff'
+    if (after) pen.fillText(after, startX + bw + tw, ty)
+    pen.restore()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, time, come, busy, view, scale = 1) {
+    if (come <= 0) return
+    pen.save()
+    pen.globalAlpha *= come
+    pen.translate(x, y + 1.4 * Math.sin(1.7 * time))
+    pen.scale(scale * (0.76 + 0.24 * come), scale * (0.76 + 0.24 * come))
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.48 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 36 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2
+    pen.beginPath()
+    pen.moveTo(0, -19)
+    pen.lineTo(0, -26)
+    pen.stroke()
+    dotAt(pen, 0, -28, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-24, -19, 48, 36, 9)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-18, -12, 36, 20, 6)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-7.5, 7.5]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.6, 3.4 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+    text(pen, view.L('AI 에이전트', 'AI agent'), x, y + 32 * scale, come * 0.92, { size: 11.5, weight: 600, align: 'center' })
+  }
+
+  function drawAct1(pen, time, view) {
+    const { act1, qSample, replies, onto, narrow } = P
+    const come = phase(time, 0, 0.7)
+
+    pen.fillStyle = '#f8fafa'
+    pen.beginPath()
+    pen.roundRect(act1.x, act1.y, act1.w, act1.h, 8)
+    pen.fill()
+    pen.strokeStyle = 'rgba(38,56,58,0.16)'
+    pen.lineWidth = 1
+    pen.stroke()
+    text(pen, view.L('1. 뜻이 갈린 낱말 나누기', '1. Split an ambiguous word'), act1.x + 12, act1.y + 23, come, { size: 13, weight: 600, color: TEAL })
+
+    const qw = narrow ? 196 : 210
+    const qh = 28
+    const qGlow = lit(time, 0.5, T_CONFLICT + 1.5)
+    darkHighlightPill(
+      pen,
+      qSample[0],
+      qSample[1],
+      qw,
+      qh,
+      view.L('"', '"How many '),
+      view.L('샘플', 'samples'),
+      view.L('이 몇 개인가요?"', '?"'),
+      come,
+      qGlow,
+      12
+    )
+
+    const replyData = [
+      { chat: view.L('대화 1', 'Chat 1'), count: view.L('24마리', '24 mice'), kind: view.L('마우스', 'Mice') },
+      { chat: view.L('대화 2', 'Chat 2'), count: view.L('72장', '72 slices'), kind: view.L('뇌 절편', 'Slices') },
+      { chat: view.L('대화 3', 'Chat 3'), count: view.L('48개', '48 libs'), kind: view.L('라이브러리', 'Libraries') },
+    ]
+    const resolved = phase(time, T_ROWS + 3.2, T_ROWS + 4.2)
+    replyData.forEach((rd, i) => {
+      const box = replies[i]
+      const rCome = phase(time, T_SPLIT + i * 0.9, T_SPLIT + i * 0.9 + 0.65)
+      if (rCome <= 0) return
+      const active = lit(time, T_SPLIT + i * 0.9, T_SPLIT + i * 0.9 + 1.0)
+
+      pen.strokeStyle = rgba(UNIT_HUE[i], 0.55 * rCome)
+      pen.lineWidth = 1.5
+      pen.beginPath()
+      pen.moveTo(qSample[0], qSample[1] + qh / 2)
+      pen.lineTo(box.x + box.w / 2, box.y)
+      pen.stroke()
+
+      pen.save()
+      pen.globalAlpha = rCome * mix(1, 0.72, resolved)
+      const dy = 8 * (1 - rCome)
+      if (active > 0) {
+        pen.fillStyle = rgba(MARK, 0.65 * active)
+        pen.beginPath()
+        pen.roundRect(box.x - 3, box.y + dy - 3, box.w + 6, box.h + 6, 7)
+        pen.fill()
+      }
+      paper(pen, box.x, box.y + dy, box.w, box.h, 5, 7)
+      pen.fillStyle = rgba(UNIT_HUE[i], 0.14)
+      pen.beginPath()
+      pen.roundRect(box.x, box.y + dy, box.w, 20, [5, 5, 0, 0])
+      pen.fill()
+      text(pen, rd.chat, box.x + box.w / 2, box.y + dy + 14, 1, { size: 11, weight: 600, align: 'center', color: UNIT_HUE[i] })
+      text(pen, rd.count, box.x + box.w / 2, box.y + dy + (narrow ? 42 : 48), 1, { size: narrow ? 14 : 16, weight: 600, align: 'center', color: INK })
+      text(pen, rd.kind, box.x + box.w / 2, box.y + dy + (narrow ? 58 : 70), 0.85, { size: 11, align: 'center', color: UNIT_HUE[i], weight: 600 })
+      pen.restore()
+    })
+
+    const conf = phase(time, T_CONFLICT, T_CONFLICT + 0.6)
+    if (conf > 0) {
+      const cy = narrow ? 154 : 192
+      pill(
+        pen,
+        act1.x + act1.w / 2 - 86,
+        cy,
+        172,
+        20,
+        rgba(CORAL, mix(0.18, 0.1, resolved)),
+        rgba(CORAL, mix(0.8, 0.35, resolved)),
+        view.L('같은 물음에 세 가지 수 충돌', '3 conflicting counts'),
+        conf,
+        { size: 11, color: CORAL }
+      )
+    }
+
+    const oCome = phase(time, T_ONTO, T_ONTO + 0.8)
+    if (oCome > 0) {
+      pen.save()
+      pen.globalAlpha = oCome
+      const dy = 10 * (1 - oCome)
+      paper(pen, onto.x, onto.y + dy, onto.w, onto.h, 5, 10)
+      pen.fillStyle = rgba(TEAL, 0.1)
+      pen.beginPath()
+      pen.roundRect(onto.x, onto.y + dy, onto.w, 26, [5, 5, 0, 0])
+      pen.fill()
+      text(pen, 'ontology.md', onto.x + 11, onto.y + dy + 17, 1, { size: 12, weight: 600, font: MONO, color: TEAL })
+      text(pen, view.L('세 낱말로 구분', '3 distinct terms'), onto.x + onto.w - 11, onto.y + dy + 17, 0.9, { size: 11, weight: 600, align: 'right', color: TEAL })
+
+      const col2 = onto.x + (narrow ? 116 : 122)
+      const col3 = onto.x + (narrow ? 244 : 272)
+      const headY = onto.y + dy + 44
+      text(pen, view.L('단어', 'Term'), onto.x + 12, headY, 0.72, { size: 11, weight: 600 })
+      text(pen, view.L('뜻과 구분', 'Role'), col2, headY, 0.72, { size: 11, weight: 600 })
+      text(pen, view.L('수', 'Count'), col3, headY, 0.72, { size: 11, weight: 600 })
+
+      const rows = [
+        [view.L('마우스 개체', 'Mouse'), view.L('생물학적 반복 (표본 수)', 'Biological replicate'), '24'],
+        [view.L('뇌 절편', 'Brain slice'), view.L('기술적 반복 (마리당 3장)', 'Technical replicate'), '72'],
+        [view.L('라이브러리', 'Library'), view.L('서열 분석 단위 (마리당 2개)', 'Sequencing unit'), '48'],
+      ]
+      const rowH = narrow ? 27 : 44
+      rows.forEach(([term, role, num], i) => {
+        const rc = phase(time, T_ROWS + i * 1.1, T_ROWS + i * 1.1 + 0.65)
+        if (rc <= 0) return
+        const rowGlow = lit(time, T_ROWS + i * 1.1, T_ROWS + i * 1.1 + 1.2)
+        const ry = onto.y + dy + 52 + i * rowH
+
+        if (rowGlow > 0.05) {
+          const src = replies[i]
+          pen.strokeStyle = rgba(UNIT_HUE[i], 0.75 * rowGlow)
+          pen.lineWidth = 1.6
+          pen.beginPath()
+          pen.moveTo(src.x + src.w / 2, src.y + src.h)
+          pen.lineTo(onto.x + 56, ry + 8)
+          pen.stroke()
+        }
+
+        pen.save()
+        pen.globalAlpha *= rc
+        if (rowGlow > 0) {
+          pen.fillStyle = rgba(MARK, 0.65 * rowGlow)
+          pen.beginPath()
+          pen.roundRect(onto.x + 6, ry + 2, onto.w - 12, rowH - 4, 4)
+          pen.fill()
+        }
+        pen.strokeStyle = 'rgba(38,56,58,0.09)'
+        pen.beginPath()
+        pen.moveTo(onto.x + 8, ry)
+        pen.lineTo(onto.x + onto.w - 8, ry)
+        pen.stroke()
+
+        dotAt(pen, onto.x + 16, ry + rowH * 0.52, 4, UNIT_HUE[i])
+        text(pen, term, onto.x + 26, ry + rowH * 0.62, 1, { size: 11.5, weight: 600 })
+        const shortRole = narrow ? [view.L('생물학적 반복', 'Biol. rep'), view.L('기술적 반복', 'Tech. rep'), view.L('서열 분석 단위', 'Seq. unit')][i] : role
+        text(pen, shortRole, col2, ry + rowH * 0.62, 0.88, { size: 11 })
+        text(pen, num, col3, ry + rowH * 0.62, 1, { size: 12, weight: 600, color: UNIT_HUE[i] })
+        pen.restore()
+      })
+
+      if (!narrow && time >= T_ROWS + 3.0) {
+        const foot = phase(time, T_ROWS + 3.0, T_ROWS + 3.7)
+        pill(pen, onto.x + 12, onto.y + onto.h - 32, onto.w - 24, 22, rgba(GREEN, 0.13), rgba(GREEN, 0.55), view.L('통계 표본 수(n) = 마우스 개체 24마리', 'Statistical sample size n = 24 mice'), foot, { size: 11, color: GREEN })
+      }
+      pen.restore()
+    }
+  }
+
+  function drawAct2(pen, time, view) {
+    const { act2, askTab, finalReq, agent, barrierX, filesX, filesY, clarify, narrow } = P
+    const come = phase(time, T_ASK_TAB - 0.8, T_ASK_TAB)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    pen.fillStyle = '#f8fafa'
+    pen.beginPath()
+    pen.roundRect(act2.x, act2.y, act2.w, act2.h, 8)
+    pen.fill()
+    pen.strokeStyle = rgba(TEAL, 0.42)
+    pen.lineWidth = 1.2
+    pen.stroke()
+    text(pen, view.L('2. 되묻는 낱말에서 멈추기', '2. Halt on a clarify-first word'), act2.x + 12, act2.y + 23, 1, { size: 13, weight: 600, color: TEAL })
+
+    const tabGlow = lit(time, T_HALT - 1.4, T_HALT + 1.0)
+    paper(pen, askTab.x, askTab.y, askTab.w, askTab.h, 5, 8)
+    pen.fillStyle = rgba(TEAL, 0.1)
+    pen.beginPath()
+    pen.roundRect(askTab.x, askTab.y, askTab.w, 22, [5, 5, 0, 0])
+    pen.fill()
+    text(pen, view.L('ontology.md: 되묻는 낱말', 'ontology.md: Clarify-first words'), askTab.x + 10, askTab.y + 15, 1, { size: 11, weight: 600, color: TEAL })
+
+    const row1Y = askTab.y + 28
+    if (time >= T_HALT - 1.4) {
+      pen.fillStyle = rgba(MARK, mix(0.32, 0.8, tabGlow))
+      pen.beginPath()
+      pen.roundRect(askTab.x + 6, row1Y, askTab.w - 12, 22, 4)
+      pen.fill()
+    }
+    text(pen, view.L('최종본', 'Final'), askTab.x + 12, row1Y + 15, 1, { size: 11.5, weight: 600, color: CORAL })
+    text(pen, view.L('→ 제출본, 발표본, 작업본 중 질문', '→ Ask: submitted / presented / draft'), askTab.x + 62, row1Y + 15, 0.92, { size: 11 })
+    if (!narrow) {
+      text(pen, view.L('샘플 수', 'Samples'), askTab.x + 12, row1Y + 42, 0.58, { size: 11 })
+      text(pen, view.L('→ 개체, 절편, 라이브러리 중 질문', '→ Ask: mouse / slice / library'), askTab.x + 62, row1Y + 42, 0.58, { size: 11 })
+    }
+
+    const reqCome = phase(time, T_FINAL_REQ, T_FINAL_REQ + 0.65)
+    if (reqCome > 0) {
+      const rw = narrow ? 186 : 196
+      const rh = 28
+      const rqGlow = lit(time, T_FINAL_REQ, T_HALT + 0.4)
+      darkHighlightPill(
+        pen,
+        finalReq[0],
+        finalReq[1] + 5 * (1 - reqCome),
+        rw,
+        rh,
+        view.L('"', '"Send the '),
+        view.L('최종본', 'final'),
+        view.L(' 보내 주세요"', ' version"'),
+        reqCome,
+        rqGlow,
+        11.5
+      )
+    }
+
+    const halt = phase(time, T_HALT, T_HALT + 0.6)
+    const busy = lit(time, T_FINAL_REQ + 0.4, T_CLARIFY + 0.5)
+    robot(pen, agent[0], agent[1], time, come, busy, view, narrow ? 0.78 : 0.92)
+
+    const fileItems = [
+      { name: view.L('제출본.pdf', 'submitted.pdf'), hue: GREEN },
+      { name: view.L('발표본.pptx', 'presented.pptx'), hue: BLUE },
+      { name: view.L('작업본.docx', 'working.docx'), hue: PURPLE },
+    ]
+    const fw = narrow ? 132 : 112
+    const fh = narrow ? 28 : 34
+    const fgap = narrow ? 34 : 42
+
+    if (halt > 0) {
+      const by0 = filesY - 4
+      const by1 = filesY + fgap * 2 + fh + 4
+      pen.save()
+      pen.globalAlpha *= halt
+      pen.strokeStyle = rgba(CORAL, 0.92)
+      pen.lineWidth = 2.4
+      pen.setLineDash([5, 3])
+      pen.beginPath()
+      pen.moveTo(barrierX, by0)
+      pen.lineTo(barrierX, by1)
+      pen.stroke()
+      pen.setLineDash([])
+      pill(pen, barrierX - 22, (by0 + by1) / 2 - 11, 44, 22, rgba(CORAL, 0.96), null, view.L('멈춤', 'HALT'), 1, { size: 11, color: [255, 255, 255] })
+      pen.restore()
+    }
+
+    fileItems.forEach((f, i) => {
+      const fy = filesY + i * fgap
+      pen.save()
+      pen.globalAlpha *= mix(1, 0.82, halt)
+      paper(pen, filesX, fy, fw, fh, 4, 6)
+      pen.fillStyle = rgba(f.hue, 0.85)
+      pen.fillRect(filesX, fy, 4, fh)
+      text(pen, f.name, filesX + 12, fy + fh * 0.64, 1, { size: 11, weight: 600, font: MONO })
+      pen.restore()
+    })
+    if (halt > 0) {
+      text(pen, view.L('파일 미접근', 'Untouched'), filesX + fw / 2, filesY + fgap * 2 + fh + 16, halt * 0.88, { size: 11, weight: 600, align: 'center', color: CORAL })
+    }
+
+    const clCome = phase(time, T_CLARIFY, T_CLARIFY + 0.7)
+    if (clCome > 0) {
+      pen.save()
+      pen.globalAlpha *= clCome
+      const dy = 8 * (1 - clCome)
+      const clGlow = lit(time, T_CLARIFY, T_CLARIFY + 1.8)
+      if (clGlow > 0) {
+        pen.fillStyle = rgba(MARK, 0.55 * clGlow)
+        pen.beginPath()
+        pen.roundRect(clarify.x - 4, clarify.y + dy - 4, clarify.w + 8, clarify.h + 8, 8)
+        pen.fill()
+      }
+      paper(pen, clarify.x, clarify.y + dy, clarify.w, clarify.h, 6, 10)
+      pen.strokeStyle = rgba(TEAL, 0.7)
+      pen.lineWidth = 1.4
+      pen.beginPath()
+      pen.roundRect(clarify.x, clarify.y + dy, clarify.w, clarify.h, 6)
+      pen.stroke()
+
+      text(pen, view.L('에이전트 질문: "어느 파일인가요?"', 'Agent asks: "Which file?"'), clarify.x + 12, clarify.y + dy + 22, 1, { size: 12, weight: 600, color: TEAL })
+
+      const chips = [
+        [view.L('제출본', 'Submitted'), GREEN],
+        [view.L('발표본', 'Presented'), BLUE],
+        [view.L('작업본', 'Working'), PURPLE],
+      ]
+      const cw = narrow ? 86 : 82
+      chips.forEach(([lbl, hue], i) => {
+        const cx = clarify.x + 12 + i * (cw + 10)
+        const cy = clarify.y + dy + (narrow ? 34 : 36)
+        pill(pen, cx, cy, cw, 24, rgba(hue, 0.14), rgba(hue, 0.7), lbl, 1, { size: 11.5, color: hue })
+      })
+      if (!narrow) {
+        text(pen, view.L('답을 받기 전에는 파일을 열거나 보내지 않음', 'Does not touch any file before confirmation'), clarify.x + 12, clarify.y + dy + 88, 0.82, { size: 11 })
+      }
+      pen.restore()
+    }
+
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, P.W, P.H)
+    pen.textBaseline = 'alphabetic'
+    drawAct1(pen, time, view)
+    drawAct2(pen, time, view)
+  }
+
+  function caption(time, { L }) {
+    if (time < T_CONFLICT) return L('"샘플이 몇 개인가요?"라고 물으면 대화마다 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈린다.', 'Asking for "samples" yields 24 mice, 72 brain slices, or 48 libraries across chats.')
+    if (time < T_ONTO) return L('세 답 모두 어떤 뜻으로는 맞지만 표본 수 기준이 충돌한다.', 'Each number is right in one sense, yet they conflict as a sample count.')
+    if (time < T_ASK_TAB) return L('ontology.md에 마우스 개체, 뇌 절편, 라이브러리를 세 행으로 나누어 적으면 뜻과 표본 수가 분명해진다.', 'Splitting them into three rows in ontology.md makes each biological unit and count unambiguous.')
+    if (time < T_HALT) return L('요청에 "최종본"이 들어오면 에이전트는 ontology.md의 되묻는 낱말 표를 확인한다.', 'When a request contains "final version," the agent checks the clarify-first table in ontology.md.')
+    if (time < T_CLARIFY) return L('최종본은 뜻이 세 갈래이므로 에이전트는 어느 파일에도 손대지 않고 경계에서 멈춘다.', 'Because three files could match, the agent halts before touching any file.')
+    return L('제출본, 발표본, 작업본 가운데 무엇인지 먼저 묻고 답을 받은 뒤에 일을 시작한다.', 'It asks whether the user means submitted, presented, or working copy before acting.')
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 700] : [722, 476]),
+    setup,
+    paint,
+    caption,
+    alt: ({ L }) =>
+      L(
+        '왼쪽에서 샘플이라는 물음이 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈렸다가 ontology.md의 세 낱말로 정리된다. 오른쪽에서 최종본을 보내 달라는 요청이 들어오자 에이전트가 되묻는 낱말 표를 보고 세 파일 앞에서 멈춘 뒤 제출본, 발표본, 작업본 가운데 어느 파일인지 묻는다.',
+        'On the left, the ambiguous word sample splits into 24 mice, 72 brain slices, and 48 libraries before resolving into three terms in ontology.md. On the right, a request for the final version hits the clarify-first list, halting the agent before touching any file to ask which version is needed.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

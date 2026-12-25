@@ -1,13 +1,13 @@
 # 부록 G. 공개 자료
 
-이 책과 같은 문제를 다룬 공개 자료다. 모두 2026-12-22에 웹에서 열어 보았다. `일부`라고 적은 자료는 전체를 읽지 않았으므로 관계 칸에는 읽은 부분만 적었다. 자료를 읽은 범위에서는 두 가지를 찾지 못했다. 하나는 시작 조건, 승인과 완료 근거를 갖춘 연구실 절차의 묶음이다. 다른 하나는 사람과 에이전트가 함께 쓰는 연구 업무의 온톨로지다. 모든 공개 자료를 찾아본 것은 아니므로 없다고 말할 수는 없다. 이 책의 2부와 3장은 그 두 자리를 채우려고 썼다. 도구 회사의 글은 주로 소프트웨어 개발을 예로 들므로 연구에 옮길 때는 질문을 정하고 근거를 판단하는 단계를 더해야 한다. 링크가 바뀌었거나 더 맞는 자료를 알면 책의 저장소에 알려 준다. 판을 고칠 때 이 표의 날짜도 함께 고친다.
+이 책과 같은 문제를 다룬 공개 자료다. 모두 2026-12-22에 웹에서 열어 보았다. `일부`라고 적은 자료는 전체를 읽지 않았으므로 관계 칸에는 읽은 부분만 적었다. 자료를 읽은 범위에서는 두 영역이 빠져 있었다. 하나는 시작 조건, 승인과 완료 근거를 갖춘 연구실 절차의 묶음이다. 다른 하나는 사람과 에이전트가 함께 쓰는 연구 업무의 온톨로지다. 이 책의 2부와 3장은 그 두 영역을 다루었다. 도구 회사의 글은 주로 소프트웨어 개발을 예로 들므로 연구에 옮길 때는 질문을 정하고 근거를 판단하는 단계를 더해야 한다. 링크가 바뀌었거나 더 맞는 자료를 알면 책의 저장소에 알려 준다. 판을 고칠 때 이 표의 날짜도 함께 고친다.
 
 ## 에이전트의 지침과 하네스
 
 | 자료 | 만든 곳 | 이 책과의 관계 |
 |---|---|---|
 | [AGENTS.md](https://agents.md/) | Agentic AI Foundation이 관리 | 여러 도구가 읽는 지침 파일의 공통 형식이다. [2장](../chapters/chapter2.md)의 진입 파일이 이 형식을 따른다 |
-| [How Claude remembers your project](https://code.claude.com/docs/en/memory)(일부) | Anthropic | 지침은 맥락이고 강제가 아니라고 밝힌다. [부록 A](a.md)의 표에 썼다 |
+| [How Claude remembers your project](https://code.claude.com/docs/en/memory)(일부) | Anthropic | 지침은 참고할 맥락이며 강제 규칙이 되지 않는다고 밝힌다. [부록 A](a.md)의 표에 썼다 |
 | [Custom instructions with AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)(일부) | OpenAI | 전역에서 현재 폴더까지 지침을 이어 읽고 크기에 한도가 있다. [부록 A](a.md)의 표에 썼다 |
 | [Provide context with GEMINI.md files](https://geminicli.com/docs/cli/gemini-md/) | Google | 읽을 파일 이름을 설정으로 바꾼다. [부록 A](a.md)의 표에 썼다 |
 | [Steering](https://kiro.dev/docs/steering/) | Kiro | 항상 읽기, 파일별 읽기와 필요할 때 읽기를 나눈다. [부록 A](a.md)의 표에 썼다 |
@@ -38,11 +38,11 @@
 | [Guide for Reproducible Research](https://book.the-turing-way.org/reproducible-research)(목차와 개요) | The Turing Way Community | 버전 관리, 환경, 시험과 코드 검토를 설명한 안내서다. 이 책이 생략한 방법을 여기에서 찾는다 |
 | [Research Compendia](https://book.the-turing-way.org/reproducible-research/compendia) | The Turing Way Community | 자료, 코드와 글을 함께 배치하고 공개하는 묶음이다. [13장](../chapters/chapter13.md)의 논문 저장소와 견준다 |
 | [FAIR principles](https://www.gofair.foundation/fair-principles) | GO FAIR Foundation | 자료를 찾고 접근하고 연결하고 다시 쓰게 하는 원칙이다. 자료를 공개할 때 적용한다 |
-| [Preregistration](https://www.cos.io/initiatives/prereg) | Center for Open Science | 연구 전에 계획을 등록소에 낸다. [11장](../chapters/chapter11.md)의 설계안은 연구실 안의 작업 문서이므로 등록을 대신하지 않는다 |
+| [Preregistration](https://www.cos.io/initiatives/prereg) | Center for Open Science | 연구 전에 계획을 등록소에 낸다. [11장](../chapters/chapter11.md)의 설계안은 연구실 안의 작업 문서이며 공식 사전등록과 따로 운용한다 |
 | [Ten Simple Rules for Reproducible Computational Research](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1003285) | Sandve et al. 2013, PLOS Computational Biology | 글의 문장을 결과와 잇는 규칙이 있다. [14장](../chapters/chapter14.md)의 경로가 이 규칙을 파일로 만든 것이다 |
 | [Good enough practices in scientific computing](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005510)(일부) | Wilson et al. 2017, PLOS Computational Biology | 처음 시작하는 연구자의 최소 습관을 정리했다 |
 | [RO-Crate](https://www.researchobject.org/ro-crate/)(첫 화면) | RO-Crate 커뮤니티 | 연구 자료를 메타데이터와 함께 묶는 형식이다. 공개할 때 고를 수 있다 |
 | [Gene Ontology overview](https://geneontology.org/docs/ontology-documentation/) | Gene Ontology Resource | 생물학 지식의 표준 낱말이다. [부록 F](f.md)에서 견준다 |
 | [OBO Foundry principles](https://obofoundry.org/principles/fp-000-summary.html) | OBO Foundry | 공개 온톨로지의 식별자, 판과 용어를 안정되게 유지하는 원칙이다 |
 | [PROV-O](https://www.w3.org/TR/prov-o/)(일부) | W3C 2013 | 자료, 활동과 행위자로 출처를 적는 표준이다. [부록 F](f.md)에서 견준다 |
-| [SKOS Primer](https://www.w3.org/TR/skos-primer/)(일부) | W3C 2009 | 용어집과 분류표를 표현하는 어휘다. 두 언어의 용어를 잇는 단어장을 표준 형식으로 옮길 때 본다 |
+| [SKOS Primer](https://www.w3.org/TR/skos-primer/)(일부) | W3C 2009 | 용어집과 분류표를 표현하는 어휘다. 단어장을 표준 형식으로 옮길 때 본다 |

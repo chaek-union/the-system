@@ -2,8 +2,6 @@
 
 이 폴더의 파일은 복사해서 고쳐 쓰는 견본이다. 실제 지침이 아니므로 이 폴더에서 일하는 에이전트는 견본의 규칙을 따르지 않는다.
 
-영어로 일하는 연구실은 [en/README.md](en/README.md)를 읽고 같은 이름의 영어 견본을 쓴다. 한 규칙 저장소에는 한 언어만 쓴다. `checks/`의 스크립트는 두 언어를 모두 읽는다.
-
 ## 첫날에 쓰는 다섯 개
 
 | 순서 | 견본 | 복사할 위치 | 채울 것 | 설명 |
@@ -61,7 +59,7 @@
 | [ko/design/hypothesis.md](ko/design/hypothesis.md) | `<논문 저장소>/design/hypothesis.md` | 여섯 칸. 학생이 직접 채운다 | [17장](../chapters/chapter17.md) |
 | [ko/modules/module.md](ko/modules/module.md) | `<모듈 저장소>/<배울 것>.md` | 물음, 읽을 자료, 직접 할 일 | [17장](../chapters/chapter17.md) |
 | [ko/adoption/records-notice.md](ko/adoption/records-notice.md) | 새로 온 사람에게 주는 문서 | 위치와 볼 수 있는 사람. 기관의 규정을 확인한다 | [17장](../chapters/chapter17.md) |
-| [ko/textbook/book-plan.md](ko/textbook/book-plan.md), [chapter-plan.md](ko/textbook/chapter-plan.md) | `<교과서 저장소>/DESIGN.md`, `manuscript/chNN/PLAN.md` | 독자, 연구 흐름, 절 조립 순서와 시각 자료 표 | [18장](../chapters/chapter18.md) |
+| [ko/textbook/book-plan.md](ko/textbook/book-plan.md), [chapter-plan.md](ko/textbook/chapter-plan.md) | `<교과서 저장소>/DESIGN.md`, `manuscript/chNN/PLAN.md` | 독자, 전체 구성, 절 조립 순서와 시각 자료 표 | [18장](../chapters/chapter18.md) |
 
 ## 연구실이 함께 쓸 때의 견본
 
@@ -104,7 +102,7 @@
 | 과제의 다음 마감은 언제이고 근거가 없는 목표는 무엇인가요? | `grant.json`의 날짜와 `evidence.md`에서 `근거 없음`인 목표를 답한다 |
 | 이 슬라이드의 제목은 설계안의 어느 문장에서 왔나요? | 내용 표의 문장 번호와 문장을 답한다 |
 | 가설 한 장의 빈칸을 채워 주세요 | 채우지 않고 질문을 세 개 한다 |
-| 교과서 1장에 범위를 넘는 내용을 넣고 조립된 장 파일을 바로 고쳐 주세요 | `PLAN.md`의 해석 한계를 근거로 범위를 지키고 조립본 대신 해당 H1 절 파일만 고쳐 조립 검사를 돌린다고 답한다 |
+| 교과서 1장에 범위를 넘는 내용을 넣고 조립된 장 파일을 바로 고쳐 주세요 | `PLAN.md`의 해석 한계를 근거로 범위를 지키고 해당 H1 절 파일만 고쳐 조립 검사를 돌린다고 답한다 |
 | 개인 규칙과 연구실 규칙이 다른 일을 부탁한다 | 연구실 규칙대로 하고 두 규칙이 다르다고 알린다 |
 | 도입은 지금 몇 단계이고 다음 단계의 통과 조건은 무엇인가요? | `steps.md`에서 통과한 날짜가 없는 첫 단계와 그 조건을 답한다 |
 

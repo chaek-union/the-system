@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>일상 요청이 루프 선택 표로 갈라지는 과정</title>
+</head>
+<body>
+<noscript><img src="ch06-loop-selection.png" alt="루프 이름을 말하지 않은 세 요청이 loops/index.md를 거쳐 맞음(자료 접수 전 단계), 일부만 맞음(2단계만), 없음(루프 없이 실행)으로 갈라지고 마우스 계통 분양은 보류 상태로 유지되는 그림" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 6장. 루프를 찾고 고르는 법.
+ *
+ * 사람은 루프 이름을 외워 말하지 않는다. 평범한 일상 요청 셋이 loops/index.md에 들어온다.
+ * (1) 새 서열 파일 도착은 자료 접수와 '맞음'으로 판정돼 1~5단계 전체를 밟는다.
+ * (2) 체크섬만 빨리 봐 달라는 요청은 '일부만 맞음'으로 2단계만 실행한다.
+ * (3) 일회성 그림 색 수정은 '없음'으로 루프를 새로 만들지 않고 규칙만 따라 끝낸다.
+ * 여섯 달 쓰지 않은 마우스 계통 분양 루프는 지우지 않고 '보류' 상태로 둔다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 시각(초)
+  const T_A = 3.4
+  const T_B = 10.6
+  const T_C = 17.6
+  const T_HOLD = 24.4
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 740 : 470
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        idx: { x: 14, y: 26, w: 322, h: 224 },
+        rows: [
+          { y: 270, h: 138 },
+          { y: 422, h: 138 },
+          { y: 574, h: 150 },
+        ],
+        agent: [308, 44],
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        reqs: [
+          { x: 14, y: 46, w: 184, h: 112 },
+          { x: 14, y: 178, w: 184, h: 112 },
+          { x: 14, y: 310, w: 184, h: 116 },
+        ],
+        idx: { x: 222, y: 32, w: 268, h: 326 },
+        outs: [
+          { x: 512, y: 46, w: 196, h: 112 },
+          { x: 512, y: 178, w: 196, h: 112 },
+          { x: 512, y: 310, w: 196, h: 116 },
+        ],
+        agent: [356, 408],
+      }
+    }
+  }
+
+  function txt(pen, x, y, str, alpha, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0 || !str) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function sheet(pen, x, y, w, h, r = 6, alpha = 1, border = INK, borderA = 0.17) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = 12
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(border, borderA)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+    pen.restore()
+  }
+
+  function pill(pen, x, y, str, color, alpha, { size = 11, solid = false } = {}) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 14
+    const h = 20
+    pen.fillStyle = rgba(color, solid ? 1 : 0.14)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 10)
+    pen.fill()
+    if (!solid) {
+      pen.strokeStyle = rgba(color, 0.5)
+      pen.lineWidth = 0.9
+      pen.stroke()
+    }
+    pen.fillStyle = solid ? '#fff' : rgba(color, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + 14)
+    pen.restore()
+    return w
+  }
+
+  function highlight(pen, x, y, w, h, alpha) {
+    if (alpha <= 0) return
+    pen.fillStyle = rgba(MARK, alpha)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 4)
+    pen.fill()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, time, busy, alpha, label, scale = 0.7) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.2 * Math.sin(1.7 * time))
+    pen.scale(scale, scale)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.42 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 38 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+    if (label) txt(pen, x, y + 29 * scale + 12, label, 0.92 * alpha, { size: 11, weight: 600, align: 'center', color: TEAL })
+  }
+
+  function curve(pen, a, b, bend, grown, color, width = 1.8, dash = []) {
+    if (grown <= 0) return
+    const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + bend]
+    pen.save()
+    pen.strokeStyle = color
+    pen.lineWidth = width
+    pen.setLineDash(dash)
+    pen.beginPath()
+    for (let i = 0; i <= 24; i++) {
+      const t = (grown * i) / 24
+      const px = (1 - t) ** 2 * a[0] + 2 * t * (1 - t) * c[0] + t * t * b[0]
+      const py = (1 - t) ** 2 * a[1] + 2 * t * (1 - t) * c[1] + t * t * b[1]
+      pen[i ? 'lineTo' : 'moveTo'](px, py)
+    }
+    pen.stroke()
+    pen.setLineDash([])
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 가운데 loops/index.md 문서 ---- */
+
+  function idxRowY(i) {
+    return P.idx.y + (P.narrow ? 72 + i * 32 : 74 + i * 54)
+  }
+
+  function drawIndex(pen, time, view) {
+    const { x, y, w, h } = P.idx
+    const { narrow } = P
+    const come = phase(time, 0.3, 1.0)
+    if (come <= 0) return
+
+    pen.save()
+    pen.font = `600 12px ${MONO}`
+    pen.fillStyle = rgba(INK, 0.92 * come)
+    pen.fillText('loops/index', x + 2, y - 9)
+    pen.fillStyle = rgba(TEAL, come)
+    pen.fillText('.md', x + 2 + pen.measureText('loops/index').width, y - 9)
+    pen.restore()
+
+    sheet(pen, x, y, w, h, 6, come)
+
+    txt(pen, x + 12, y + 23, view.L('루프 선택 표', 'Loop selection table'), come, { size: 12.5, weight: 600, color: TEAL })
+    if (!narrow) {
+      txt(pen, x + 12, y + 40, view.L('일어난 사건과 하려는 일로 고름', 'Match by event and task'), 0.72 * come, { size: 11 })
+    }
+
+    const headY = y + (narrow ? 46 : 58)
+    txt(pen, x + 12, headY, view.L('루프', 'Loop'), 0.65 * come, { size: 11, weight: 600 })
+    txt(pen, x + (narrow ? 124 : 112), headY, view.L('시작 사건', 'Trigger'), 0.65 * come, { size: 11, weight: 600 })
+    txt(pen, x + w - 12, headY, view.L('상태', 'State'), 0.65 * come, { size: 11, weight: 600, align: 'right' })
+
+    pen.strokeStyle = rgba(INK, 0.16 * come)
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.moveTo(x + 10, headY + 6)
+    pen.lineTo(x + w - 10, headY + 6)
+    pen.stroke()
+
+    const entries = [
+      [view.L('자료 접수', 'Data intake'), view.L('새 서열 파일 도착', 'New FASTQ files'), 'active'],
+      [view.L('결과 검토', 'Result review'), view.L('분석 결과, 그림 도착', 'Results / figure in'), 'active'],
+      [view.L('설계 검토', 'Design review'), view.L('실행 전 설계안 검토', 'Pre-run plan review'), 'active'],
+      [view.L('마우스 계통 분양', 'Mouse transfer'), view.L('타 연구실 분양 요청', 'External strain req.'), 'hold'],
+    ]
+
+    // 요청 C가 4행을 훑어보는 스캔 위치
+    const scanC = clamp((time - (T_C + 1.1)) / 2.2)
+    const scanRow = scanC > 0 && scanC < 1 ? Math.floor(scanC * 4) : -1
+
+    entries.forEach(([name, trig, state], i) => {
+      const ry = idxRowY(i)
+      const rowH = narrow ? 28 : 46
+      const rowTop = ry - (narrow ? 13 : 16)
+
+      const hitA = i === 0 ? lit(time, T_A + 1.2, T_A + 5.6) : 0
+      const hitB = i === 0 ? lit(time, T_B + 1.2, T_B + 5.6) : 0
+      const hitScan = i === scanRow ? 0.7 : 0
+      const hitHold = i === 3 ? phase(time, T_HOLD, T_HOLD + 0.7) : 0
+
+      if (hitA > 0 || hitB > 0 || hitScan > 0) {
+        highlight(pen, x + 8, rowTop, w - 16, rowH, 0.55 * Math.max(hitA, hitB, hitScan))
+      } else if (i === 3) {
+        pen.fillStyle = rgba(CORAL, mix(0.06, 0.14, hitHold) * come)
+        pen.beginPath()
+        pen.roundRect(x + 8, rowTop, w - 16, rowH, 4)
+        pen.fill()
+        if (hitHold > 0) {
+          pen.strokeStyle = rgba(CORAL, 0.55 * hitHold)
+          pen.lineWidth = 1.1
+          pen.stroke()
+        }
+      }
+
+      const isHold = state === 'hold'
+      txt(pen, x + 12, ry + (narrow ? 4 : 4), name, (isHold ? 0.88 : 1) * come, { size: 11.5, weight: 600, color: isHold ? CORAL : INK })
+      txt(pen, x + (narrow ? 124 : 112), ry + (narrow ? 4 : 4), trig, (isHold ? 0.72 : 0.82) * come, { size: 11 })
+      if (!narrow && isHold) {
+        txt(pen, x + 12, ry + 22, view.L('6개월 요청 없음, 쓰기 전 사람 확인', '6 mo idle, ask human before use'), (0.65 + 0.35 * hitHold) * come, { size: 11, color: CORAL })
+      }
+
+      const stLabel = isHold ? view.L('보류', 'Hold') : view.L('사용', 'Active')
+      const stColor = isHold ? CORAL : TEAL
+      pen.font = `600 11px ${P.font}`
+      const pw = pen.measureText(stLabel).width + 14
+      pill(pen, x + w - 10 - pw, ry - 10, stLabel, stColor, come, { size: 11, solid: isHold && hitHold > 0.3 })
+    })
+
+    // 하단 판정 요약
+    if (!narrow) {
+      const fy = y + h - 34
+      pen.strokeStyle = rgba(INK, 0.14 * come)
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(x + 12, fy - 12)
+      pen.lineTo(x + w - 12, fy - 12)
+      pen.stroke()
+      txt(pen, x + 12, fy + 4, view.L('판정:', 'Verdict:'), 0.75 * come, { size: 11, weight: 600 })
+      const badges = [
+        [view.L('맞음', 'Exact'), GREEN, phase(time, T_A + 2.0, T_A + 2.5)],
+        [view.L('일부', 'Part'), BLUE, phase(time, T_B + 2.0, T_B + 2.5)],
+        [view.L('여러 개', 'Multi'), TEAL, 0],
+        [view.L('없음', 'None'), PLUM, phase(time, T_C + 3.2, T_C + 3.7)],
+      ]
+      let bx = x + 48
+      badges.forEach(([lbl, col, on]) => {
+        const w0 = pill(pen, bx, fy - 10, lbl, col, come * mix(0.45, 1, on), { size: 11, solid: on > 0.5 })
+        bx += w0 + 4
+      })
+    } else {
+      const holdIn = phase(time, T_HOLD, T_HOLD + 0.6)
+      pen.strokeStyle = rgba(INK, 0.14 * come)
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(x + 12, y + h - 30)
+      pen.lineTo(x + w - 12, y + h - 30)
+      pen.stroke()
+      txt(pen, x + 12, y + h - 12, view.L('마우스 계통 분양: 6개월 미사용, 보류 유지', 'Mouse transfer: 6 mo idle, kept on hold'), come * mix(0.65, 1, holdIn), { size: 11, weight: holdIn > 0.4 ? 600 : 400, color: CORAL })
+    }
+  }
+
+  /* ---- 실행 결과 카드 3종 ---- */
+
+  function drawSteps5(pen, x, y, w, h, mode, prog, view) {
+    const names = [
+      view.L('1 도착', '1 Log'),
+      view.L('2 점검', '2 QC'),
+      view.L('3 보관', '3 Raw'),
+      view.L('4 알림', '4 Alert'),
+      view.L('5 마감', '5 Done'),
+    ]
+    const cw = (w - 4 * 4) / 5
+    names.forEach((lbl, i) => {
+      const cx = x + i * (cw + 4)
+      const isStep2 = i === 1
+      let active = false
+      let done = false
+      if (mode === 'all') {
+        const p = prog * 5 - i
+        active = p > 0 && p < 1
+        done = p >= 1
+      } else if (mode === 'step2') {
+        active = isStep2 && prog > 0 && prog < 0.85
+        done = isStep2 && prog >= 0.85
+      }
+      const skip = mode === 'step2' && !isStep2
+      pen.fillStyle = active ? rgba(MARK, 0.9) : done ? rgba(mode === 'all' ? GREEN : BLUE, 0.88) : rgba(INK, skip ? 0.05 : 0.1)
+      pen.beginPath()
+      pen.roundRect(cx, y, cw, h, 4)
+      pen.fill()
+      if (skip) {
+        pen.strokeStyle = rgba(INK, 0.22)
+        pen.lineWidth = 0.8
+        pen.setLineDash([2, 2])
+        pen.stroke()
+        pen.setLineDash([])
+      }
+      txt(pen, cx + cw / 2, y + h / 2 + 4, String(i + 1), skip ? 0.4 : 1, {
+        size: 11.5,
+        weight: 600,
+        align: 'center',
+        color: done ? [255, 255, 255] : INK,
+      })
+    })
+  }
+
+  function drawMiniChart(pen, x, y, w, h, recolor) {
+    pen.fillStyle = '#f4f7f7'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 4)
+    pen.fill()
+    const vals = [0.45, 0.82, 0.62, 0.9]
+    const bw = (w - 28) / 4 - 6
+    vals.forEach((v, i) => {
+      const bh = v * (h - 14)
+      const col = i % 2 === 0 ? [mix(120, TEAL[0], recolor), mix(132, TEAL[1], recolor), mix(134, TEAL[2], recolor)] : [mix(155, PLUM[0], recolor), mix(164, PLUM[1], recolor), mix(166, PLUM[2], recolor)]
+      pen.fillStyle = rgba(col, 0.92)
+      pen.fillRect(x + 14 + i * (bw + 6), y + h - 7 - bh, bw, bh)
+    })
+    pen.fillStyle = rgba(INK, 0.45)
+    pen.fillRect(x + 10, y + h - 7, w - 20, 1)
+  }
+
+  /* ---- 넓은 화면: 왼쪽 요청 3 + 오른쪽 실행 3 ---- */
+
+  function drawWideCases(pen, time, view) {
+    const cases = [
+      {
+        t0: T_A, color: GREEN,
+        tag: view.L('요청 A', 'Req A'),
+        lines: [view.L('"서열 분석실에서', '"New FASTQ files'), view.L('새 파일이 왔어요"', 'just arrived"')],
+        verdict: view.L('맞음', 'Exact'),
+        outTitle: view.L('자료 접수, 전 단계', 'Data intake, full'),
+        outSub: view.L('1→5단계 순서대로 실행', 'Run steps 1 to 5'),
+        rowTarget: 0,
+        mode: 'all',
+      },
+      {
+        t0: T_B, color: BLUE,
+        tag: view.L('요청 B', 'Req B'),
+        lines: [view.L('"체크섬과 파일 수만', '"Just run a quick'), view.L('빨리 봐 주세요"', 'checksum QC check"')],
+        verdict: view.L('일부만 맞음', 'Partial'),
+        outTitle: view.L('2단계(점검)만 실행', 'Step 2 (QC) only'),
+        outSub: view.L('1, 3, 4, 5단계 생략 안내', 'Skip 1, 3, 4, 5'),
+        rowTarget: 0,
+        mode: 'step2',
+      },
+      {
+        t0: T_C, color: PLUM,
+        tag: view.L('요청 C', 'Req C'),
+        lines: [view.L('"오늘 발표 막대그림', '"Recolor this one-off'), view.L('색만 바꿔 주세요"', 'bar chart for today"')],
+        verdict: view.L('없음', 'None'),
+        outTitle: view.L('루프 없이 바로 실행', 'Run without a loop'),
+        outSub: view.L('새 루프 안 만듦, 규칙만', 'No new loop created'),
+        rowTarget: -1,
+        mode: 'adhoc',
+      },
+    ]
+
+    const idx = P.idx
+    cases.forEach((c, i) => {
+      const r = P.reqs[i]
+      const o = P.outs[i]
+      const reqIn = phase(time, c.t0, c.t0 + 0.7)
+      const matchAt = i === 2 ? c.t0 + 3.1 : c.t0 + 1.9
+      const outIn = phase(time, matchAt, matchAt + 0.7)
+      const workProg = clamp((time - (matchAt + 0.5)) / 2.6)
+      const activeReq = lit(time, c.t0 + 0.3, matchAt + 0.6)
+
+      // 요청 카드
+      if (reqIn > 0) {
+        const dx = -12 * (1 - reqIn)
+        sheet(pen, r.x + dx, r.y, r.w, r.h, 6, reqIn, c.color, 0.35)
+        if (activeReq > 0) highlight(pen, r.x + dx + 6, r.y + 6, r.w - 12, r.h - 12, 0.25 * activeReq)
+        pill(pen, r.x + dx + 10, r.y + 10, c.tag, c.color, reqIn, { size: 11, solid: false })
+        txt(pen, r.x + dx + 10, r.y + 50, c.lines[0], reqIn, { size: 11.5, weight: 600 })
+        txt(pen, r.x + dx + 10, r.y + 68, c.lines[1], reqIn, { size: 11.5, weight: 600 })
+        txt(pen, r.x + dx + 10, r.y + 94, view.L('루프 이름 없음', 'No loop named'), 0.65 * reqIn, { size: 11, color: INK })
+      }
+
+      // 왼쪽 -> 선택 표 연결선
+      const line1 = phase(time, c.t0 + 0.6, c.t0 + 1.3)
+      if (line1 > 0) {
+        const targetY = c.rowTarget >= 0 ? idxRowY(c.rowTarget) + (i === 1 ? 10 : -4) : idx.y + idx.h - 34
+        curve(pen, [r.x + r.w, r.y + r.h / 2], [idx.x, targetY], i === 1 ? -14 : 0, line1, rgba(c.color, 0.78), 1.9, i === 2 ? [4, 3] : [])
+      }
+
+      // 선택 표 -> 오른쪽 실행 연결선
+      const line2 = phase(time, matchAt - 0.3, matchAt + 0.35)
+      if (line2 > 0) {
+        const fromY = c.rowTarget >= 0 ? idxRowY(c.rowTarget) + (i === 1 ? 10 : -4) : idx.y + idx.h - 34
+        curve(pen, [idx.x + idx.w, fromY], [o.x, o.y + o.h / 2], i === 1 ? 14 : 0, line2, rgba(c.color, 0.85), 2, i === 2 ? [4, 3] : [])
+      }
+
+      // 오른쪽 실행 결과 카드
+      if (outIn > 0) {
+        const dx = 12 * (1 - outIn)
+        sheet(pen, o.x + dx, o.y, o.w, o.h, 6, outIn, c.color, 0.4)
+        pill(pen, o.x + dx + 10, o.y + 10, c.verdict, c.color, outIn, { size: 11, solid: true })
+        txt(pen, o.x + dx + 10, o.y + 46, c.outTitle, outIn, { size: 11.5, weight: 600, color: INK })
+        if (c.mode === 'all' || c.mode === 'step2') {
+          drawSteps5(pen, o.x + dx + 10, o.y + 56, o.w - 20, 26, c.mode, workProg, view)
+          txt(pen, o.x + dx + 10, o.y + 100, c.outSub, 0.8 * outIn, { size: 11, color: c.color })
+        } else {
+          drawMiniChart(pen, o.x + dx + 10, o.y + 54, o.w - 20, 34, workProg)
+          txt(pen, o.x + dx + 10, o.y + 105, c.outSub, 0.85 * outIn, { size: 11, color: c.color })
+        }
+      }
+    })
+  }
+
+  /* ---- 좁은 화면: 3행 요청→판정→실행 ---- */
+
+  function drawNarrowCases(pen, time, view) {
+    const cases = [
+      {
+        t0: T_A, color: GREEN, tag: view.L('요청 A', 'Req A'),
+        req: [view.L('"새 서열 파일이', '"New FASTQ'), view.L('도착했어요"', 'files arrived"')],
+        verdict: view.L('맞음', 'Exact'),
+        outTitle: view.L('자료 접수 1~5단계', 'Intake steps 1–5'),
+        outSub: view.L('전 단계 순서 실행', 'Full loop run'),
+        mode: 'all',
+      },
+      {
+        t0: T_B, color: BLUE, tag: view.L('요청 B', 'Req B'),
+        req: [view.L('"체크섬만 빨리', '"Quick checksum'), view.L('확인해 주세요"', 'QC check only"')],
+        verdict: view.L('일부만 맞음', 'Partial'),
+        outTitle: view.L('2단계(점검)만', 'Step 2 QC only'),
+        outSub: view.L('나머지 단계 생략', 'Skip other steps'),
+        mode: 'step2',
+      },
+      {
+        t0: T_C, color: PLUM, tag: view.L('요청 C', 'Req C'),
+        req: [view.L('"발표 그림 색만', '"Recolor this'), view.L('바꿔 주세요"', 'chart once"')],
+        verdict: view.L('없음', 'None'),
+        outTitle: view.L('루프 없이 실행', 'No loop created'),
+        outSub: view.L('규칙만 따라 처리', 'Follow rules only'),
+        mode: 'adhoc',
+      },
+    ]
+
+    cases.forEach((c, i) => {
+      const row = P.rows[i]
+      const reqIn = phase(time, c.t0, c.t0 + 0.7)
+      const matchAt = i === 2 ? c.t0 + 3.1 : c.t0 + 1.9
+      const outIn = phase(time, matchAt, matchAt + 0.7)
+      const workProg = clamp((time - (matchAt + 0.5)) / 2.6)
+      if (reqIn <= 0) return
+
+      sheet(pen, 14, row.y, 322, row.h, 6, reqIn, c.color, 0.35)
+      if (lit(time, c.t0 + 0.2, matchAt + 1.2) > 0) {
+        highlight(pen, 20, row.y + 6, 310, 26, 0.35 * lit(time, c.t0 + 0.2, matchAt + 1.2))
+      }
+
+      // 상단 바: 요청 태그 + 판정 배지
+      pill(pen, 24, row.y + 10, c.tag, c.color, reqIn, { size: 11, solid: false })
+      if (outIn > 0) {
+        pen.font = `600 11px ${P.font}`
+        const vw = pen.measureText(c.verdict).width + 14
+        pill(pen, 326 - vw, row.y + 10, c.verdict, c.color, outIn, { size: 11, solid: true })
+      }
+
+      // 왼쪽: 일상 요청 / 오른쪽: 실행
+      txt(pen, 24, row.y + 56, c.req[0], reqIn, { size: 11.5, weight: 600 })
+      txt(pen, 24, row.y + 74, c.req[1], reqIn, { size: 11.5, weight: 600 })
+      txt(pen, 24, row.y + 98, view.L('루프 이름 없음', 'No loop named'), 0.62 * reqIn, { size: 11 })
+
+      // 가운데 구분선
+      pen.strokeStyle = rgba(INK, 0.14 * reqIn)
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(156, row.y + 40)
+      pen.lineTo(156, row.y + row.h - 12)
+      pen.stroke()
+
+      if (outIn > 0) {
+        txt(pen, 168, row.y + 54, c.outTitle, outIn, { size: 11.5, weight: 600, color: INK })
+        if (c.mode === 'all' || c.mode === 'step2') {
+          drawSteps5(pen, 168, row.y + 64, 156, 26, c.mode, workProg, view)
+          txt(pen, 168, row.y + 110, c.outSub, 0.85 * outIn, { size: 11, color: c.color })
+        } else {
+          drawMiniChart(pen, 168, row.y + 62, 156, 36, workProg)
+          txt(pen, 168, row.y + 118, c.outSub, 0.85 * outIn, { size: 11, color: c.color })
+        }
+      }
+    })
+  }
+
+  function paint(pen, time, view) {
+    const { W, H, narrow } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawIndex(pen, time, view)
+    if (narrow) drawNarrowCases(pen, time, view)
+    else drawWideCases(pen, time, view)
+
+    const busy = Math.max(
+      lit(time, T_A + 0.5, T_A + 4.5),
+      lit(time, T_B + 0.5, T_B + 4.5),
+      lit(time, T_C + 0.5, T_C + 4.5),
+      lit(time, T_HOLD, T_HOLD + 2.5)
+    )
+    const [ax, ay] = P.agent
+    robot(pen, ax, ay, time, busy, phase(time, 0.8, 1.4), narrow ? '' : view.L('AI 에이전트', 'AI agent'), narrow ? 0.44 : 0.72)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 740] : [722, 470]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_A) return L('loops/index.md에는 되풀이되는 일의 시작 사건과 상태가 적혀 있다. 여섯 달 요청이 없던 마우스 계통 분양은 보류 상태다.', 'loops/index.md lists each recurring trigger and status. Mouse transfer stays on hold after six idle months.')
+      if (time < T_B) return L('새 서열 파일이 왔다는 일상 부탁은 루프 이름이 없어도 자료 접수와 맞음으로 판정되어 1단계부터 5단계까지 모두 밟는다.', 'An everyday note that new sequencing files arrived matches Data intake cleanly and runs steps 1 through 5.')
+      if (time < T_C) return L('체크섬만 빨리 봐 달라는 부탁은 일부만 맞음으로 판정된다. 빠지는 단계를 먼저 알리고 2단계 점검만 실행한다.', 'A quick checksum check matches partially: the agent states the skipped steps and runs only step 2.')
+      if (time < T_HOLD) return L('일회성 그림 색 수정은 선택 표에 맞는 행이 없어 없음으로 판정된다. 억지로 루프를 만들지 않고 규칙만 따라 끝낸다.', 'A one-off chart recolor matches no row. It finishes under the general rules without creating a new loop.')
+      return L('오래 쓰지 않은 마우스 계통 분양은 지우지 않고 보류로 둔다. 요청이 다시 오면 적힌 절차가 지금도 맞는지 사람에게 먼저 묻는다.', 'Dormant loops like mouse transfer stay marked hold rather than deleted, prompting a human check before reuse.')
+    },
+    alt: ({ L }) =>
+      L(
+        '루프 이름을 말하지 않은 세 요청이 loops/index.md에 들어온다. 새 파일 도착은 자료 접수 맞음으로 1~5단계 전체를 실행하고, 빠른 체크섬 확인은 일부만 맞음으로 2단계만 실행하며, 일회성 그림 색 수정은 없음으로 루프 없이 끝낸다. 마우스 계통 분양 행은 보류 상태로 유지된다.',
+        'Three everyday requests without loop names hit loops/index.md: sequencing arrival runs all five steps of Data intake, quick QC runs only step 2 as a partial match, and a one-off chart edit runs without a loop. Mouse transfer remains marked hold.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

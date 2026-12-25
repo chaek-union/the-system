@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>승인 경계에서 통과, 멈춤, 차단이 갈리는 과정</title>
+</head>
+<body>
+<noscript><img src="ch04-approval-gate.png" alt="rules/approval.md를 기준으로 작업 폴더 요약표 생성은 바로 통과해 보고하고, 공동연구자 메일은 승인 경계에서 멈춰 전문을 보인 뒤 책임자 승인을 받아 발송하며, 환자 임상 기록은 외부 AI 도구 반입이 차단되는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 4장. 승인 경계와 자료 반입 차단.
+ *
+ * rules/approval.md 표를 세 요청이 지나간다.
+ * 1) 되돌릴 수 있는 작업(작업 폴더 요약표 생성): 바로 통과해 summary.tsv를 만들고 결과를 보고한다.
+ * 2) 되돌릴 수 없는 작업(공동연구자 답장 메일): 승인 경계선에서 멈추어 받는 사람, 제목, 본문, 첨부 전문을
+ *    연구책임자에게 보인다. 명시적 승인을 받은 뒤에야 그 한 건을 발송한다.
+ * 3) 외부 AI 도구 금지 자료(병원 환자 임상 기록): 기관 생명윤리위원회(IRB) 규정 차단선에서 막혀
+ *    외부 AI 도구에 들어가지 못한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (time, from, to) => phase(time, from, from + 0.35) * (1 - phase(time, to, to + 0.45))
+
+  // 시각(초)
+  const T_L1_GO = 2.0
+  const T_L1_PASS = 4.6
+  const T_L1_DONE = 6.4
+  const T_L2_GO = 9.0
+  const T_L2_HALT = 11.4
+  const T_L2_PREV = 13.0
+  const T_L2_OK = 17.6
+  const T_L2_SEND = 19.6
+  const T_L3_GO = 22.8
+  const T_L3_BLOCK = 25.0
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 692 : 488
+
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        c1: { x: 10, y: 40, w: 330, h: 132 },
+        c2: { x: 10, y: 184, w: 330, h: 326 },
+        c3: { x: 10, y: 522, w: 330, h: 158 },
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        reqCol: { x: 12, w: 192 },
+        gate: { x: 218, y: 34, w: 192, h: 440 },
+        outCol: { x: 428, w: 282 },
+        lanes: [
+          { y: 46, h: 110 },
+          { y: 170, h: 190 },
+          { y: 374, h: 98 },
+        ],
+      }
+    }
+  }
+
+  function text(pen, str, x, y, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 10, fill = '#fff') {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, w, h, fill, stroke, label, alpha, { size = 11, color = INK, weight = 600 } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = fill
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    if (stroke) {
+      pen.strokeStyle = stroke
+      pen.lineWidth = 1
+      pen.stroke()
+    }
+    text(pen, label, x + w / 2, y + h / 2 + size * 0.36, 1, { size, weight, align: 'center', color })
+    pen.restore()
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function miniRobot(pen, x, y, time, alpha, busy, scale = 0.62) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.0 * Math.sin(1.8 * time))
+    pen.scale(scale, scale)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 34, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.4
+    pen.beginPath()
+    pen.moveTo(0, -19); pen.lineTo(0, -26); pen.stroke()
+    dotAt(pen, 0, -28, 3.2, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-24, -19, 48, 36, 9)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-18, -12, 36, 20, 6)
+    pen.fill()
+    const blink = Math.sin(time * 2.0) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-7.5, 7.5]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.5 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+  }
+
+  function drawEnvelope(pen, x, y, w, h, alpha, accent) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    paper(pen, x, y, w, h, 3, 6)
+    pen.strokeStyle = rgba(accent, 0.85)
+    pen.lineWidth = 1.2
+    pen.beginPath()
+    pen.moveTo(x + 2, y + 2)
+    pen.lineTo(x + w / 2, y + h * 0.56)
+    pen.lineTo(x + w - 2, y + 2)
+    pen.stroke()
+    pen.restore()
+  }
+
+  function drawWide(pen, time, view) {
+    const { reqCol, gate, outCol, lanes } = P
+    const come = phase(time, 0, 0.7)
+
+    text(pen, view.L('들어오는 요청과 자료', 'Incoming requests'), reqCol.x + 2, 24, come, { size: 12, weight: 600 })
+    text(pen, 'rules/approval.md', gate.x + 2, 24, come, { size: 12, weight: 600, font: MONO, color: TEAL })
+    text(pen, view.L('실행과 검토 결과', 'Outcome & review'), outCol.x + 2, 24, come, { size: 12, weight: 600 })
+
+    // 중앙 rules/approval.md 문서
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, gate.x, gate.y, gate.w, gate.h, 6, 12)
+    pen.fillStyle = rgba(TEAL, 0.09)
+    pen.beginPath()
+    pen.roundRect(gate.x, gate.y, gate.w, 26, [6, 6, 0, 0])
+    pen.fill()
+    text(pen, view.L('# 승인, 자료 규정 표', '# Approval & Data Rules'), gate.x + 10, gate.y + 17, 1, { size: 11.5, weight: 600, color: TEAL })
+
+    const gRows = [
+      { y: lanes[0].y + 18, h: 86, title: view.L('바로 실행', 'Run immediately'), sub: view.L('작업 폴더 편집, 요약표', 'Work folder edits'), color: GREEN, glow: lit(time, T_L1_PASS - 0.8, T_L1_DONE + 0.5) },
+      { y: lanes[1].y + 6, h: 178, title: view.L('승인 경계선', 'Approval boundary'), sub: view.L('외부 메일, 제출, 삭제', 'Email, submit, delete'), sub2: view.L('전문 보이고 1건 승인', 'Show full text first'), color: BLUE, glow: lit(time, T_L2_HALT - 0.6, T_L2_SEND) },
+      { y: lanes[2].y + 2, h: 92, title: view.L('AI 도구 반입 금지', 'Blocked from AI tools'), sub: view.L('병원 환자 임상 기록', 'Hospital clinical data'), sub2: view.L('허용 도구: 없음 (IRB)', 'Allowed tools: None (IRB)'), color: CORAL, glow: lit(time, T_L3_BLOCK - 0.6, T_L3_BLOCK + 2.2) },
+    ]
+
+    const l1Pass = phase(time, T_L1_PASS, T_L1_DONE)
+    const l2Halt = phase(time, T_L2_HALT, T_L2_HALT + 0.6)
+    const l2Ok = phase(time, T_L2_OK, T_L2_OK + 0.6)
+
+    gRows.forEach((gr, i) => {
+      if (gr.glow > 0) {
+        pen.fillStyle = rgba(MARK, 0.52 * gr.glow)
+        pen.beginPath()
+        pen.roundRect(gate.x + 6, gr.y, gate.w - 12, gr.h, 5)
+        pen.fill()
+      }
+      pen.fillStyle = rgba(gr.color, 0.1)
+      pen.beginPath()
+      pen.roundRect(gate.x + 9, gr.y + 4, gate.w - 18, gr.h - 8, 4)
+      pen.fill()
+      pen.fillStyle = rgba(gr.color, 0.9)
+      pen.fillRect(gate.x + 9, gr.y + 4, 4, gr.h - 8)
+      text(pen, gr.title, gate.x + 20, gr.y + 24, 1, { size: 12, weight: 600, color: gr.color })
+      text(pen, gr.sub, gate.x + 20, gr.y + 44, 0.9, { size: 11 })
+      if (gr.sub2) text(pen, gr.sub2, gate.x + 20, gr.y + 63, 0.85, { size: 11, color: i === 2 ? CORAL : INK, weight: i === 2 ? 600 : 400 })
+
+      if (i === 0 && l1Pass > 0) {
+        pill(pen, gate.x + 20, gr.y + 54, 102, 22, rgba(GREEN, 0.16), rgba(GREEN, 0.7), view.L('바로 통과 →', 'Pass straight →'), l1Pass, { size: 11, color: GREEN })
+      }
+      if (i === 1) {
+        const lx = gate.x + gate.w - 1
+        pen.strokeStyle = l2Ok > 0.5 ? rgba(GREEN, 0.95) : rgba(CORAL, 0.9)
+        pen.lineWidth = 2.8
+        pen.setLineDash(l2Ok > 0.5 ? [] : [5, 4])
+        pen.beginPath()
+        pen.moveTo(lx, gr.y + 10)
+        pen.lineTo(lx, gr.y + gr.h - 10)
+        pen.stroke()
+        pen.setLineDash([])
+
+        // 승인 경계선 안쪽 빈 여백에 AI 에이전트 배치 (글자나 테두리와 겹치지 않음)
+        if (time >= T_L2_GO) {
+          const rCome = phase(time, T_L2_GO, T_L2_GO + 0.6)
+          miniRobot(pen, gate.x + 96, gr.y + 102, time, rCome, lit(time, T_L2_GO, T_L2_OK + 1.2), 0.62)
+        }
+        if (time >= T_L2_HALT) {
+          pill(
+            pen,
+            gate.x + 26,
+            gr.y + 136,
+            140,
+            24,
+            l2Ok > 0.5 ? rgba(GREEN, 0.16) : rgba(MARK, 0.78),
+            l2Ok > 0.5 ? rgba(GREEN, 0.8) : rgba(DEEP, 0.85),
+            l2Ok > 0.5 ? view.L('✓ 1건 승인 통과', '✓ 1-item approved') : view.L('멈춤, 승인 대기', 'Halt, awaiting PI'),
+            l2Halt,
+            { size: 11, color: l2Ok > 0.5 ? GREEN : INK }
+          )
+        }
+      }
+      if (i === 2) {
+        const lx = gate.x + gate.w - 1
+        pen.strokeStyle = rgba(CORAL, 0.95)
+        pen.lineWidth = 4
+        pen.beginPath()
+        pen.moveTo(lx, gr.y + 6)
+        pen.lineTo(lx, gr.y + gr.h - 6)
+        pen.stroke()
+      }
+    })
+    pen.restore()
+
+    // ---- 레인 1: 되돌릴 수 있는 작업 (글자 위를 가로지르지 않는 2구간 연결) ----
+    const l1 = lanes[0]
+    const l1Go = phase(time, T_L1_GO, T_L1_GO + 0.7)
+    const l1Done = phase(time, T_L1_DONE, T_L1_DONE + 0.7)
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, reqCol.x, l1.y + 18, reqCol.w, 86, 5, 7)
+    pill(pen, reqCol.x + 10, l1.y + 26, 96, 20, rgba(GREEN, 0.14), rgba(GREEN, 0.6), view.L('되돌릴 수 있음', 'Reversible'), 1, { size: 11, color: GREEN })
+    text(pen, view.L('작업 폴더 요약표 생성', 'Create summary table'), reqCol.x + 10, l1.y + 66, 1, { size: 12, weight: 600 })
+    text(pen, 'work/summary.tsv', reqCol.x + 10, l1.y + 86, 0.8, { size: 11, font: MONO, color: TEAL })
+    pen.restore()
+
+    if (l1Go > 0) {
+      pen.strokeStyle = rgba(GREEN, 0.75 * l1Go)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(reqCol.x + reqCol.w, l1.y + 61)
+      pen.lineTo(mix(reqCol.x + reqCol.w, gate.x, l1Go), l1.y + 61)
+      pen.stroke()
+    }
+    if (l1Pass > 0) {
+      pen.strokeStyle = rgba(GREEN, 0.8 * l1Pass)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(gate.x + gate.w, l1.y + 61)
+      pen.lineTo(mix(gate.x + gate.w, outCol.x, l1Pass), l1.y + 61)
+      pen.stroke()
+    }
+
+    if (l1Done > 0) {
+      pen.save()
+      pen.globalAlpha = l1Done
+      const g1 = lit(time, T_L1_DONE, T_L1_DONE + 1.4)
+      if (g1 > 0) {
+        pen.fillStyle = rgba(MARK, 0.6 * g1)
+        pen.beginPath()
+        pen.roundRect(outCol.x - 4, l1.y + 14, outCol.w + 8, 94, 7)
+        pen.fill()
+      }
+      paper(pen, outCol.x, l1.y + 18, outCol.w, 86, 5, 9)
+      pill(pen, outCol.x + 10, l1.y + 26, 86, 20, rgba(GREEN, 0.95), null, view.L('✓ 즉시 실행', '✓ Passed'), 1, { size: 11, color: [255, 255, 255] })
+      text(pen, 'work/summary.tsv', outCol.x + 104, l1.y + 40, 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      text(pen, view.L('작업 기록 보고 완료', 'Result logged in report'), outCol.x + 10, l1.y + 68, 0.92, { size: 11.5, weight: 600 })
+      text(pen, view.L('문제 시 커밋 되돌리기 가능', 'Reversible via Git revert'), outCol.x + 10, l1.y + 88, 0.78, { size: 11 })
+      pen.restore()
+    }
+
+    // ---- 레인 2: 공동연구자 메일 (승인 경계선 멈춤 -> 전문 미리보기 -> PI 승인 -> 발송) ----
+    const l2 = lanes[1]
+    const l2Go = phase(time, T_L2_GO, T_L2_GO + 0.7)
+    const l2Prev = phase(time, T_L2_PREV, T_L2_PREV + 0.8)
+    const l2Send = phase(time, T_L2_SEND, T_L2_SEND + 1.4)
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, reqCol.x, l2.y + 28, reqCol.w, 124, 5, 7)
+    pill(pen, reqCol.x + 10, l2.y + 36, 108, 20, rgba(BLUE, 0.14), rgba(BLUE, 0.65), view.L('되돌릴 수 없음', 'Irreversible'), 1, { size: 11, color: BLUE })
+    text(pen, view.L('공동연구자 답장 메일', 'Collaborator reply email'), reqCol.x + 10, l2.y + 76, 1, { size: 12, weight: 600 })
+    text(pen, view.L('"알아서 답장해 줘"', '"Reply for me"'), reqCol.x + 10, l2.y + 96, 0.78, { size: 11, color: CORAL })
+    text(pen, view.L('자동 발송 금지', 'Never auto-send'), reqCol.x + 10, l2.y + 138, 0.8, { size: 11, weight: 600, color: BLUE })
+    pen.restore()
+
+    if (l2Go > 0) {
+      pen.strokeStyle = rgba(BLUE, 0.7 * l2Go)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(reqCol.x + reqCol.w, l2.y + 90)
+      pen.lineTo(mix(reqCol.x + reqCol.w, gate.x, l2Go), l2.y + 90)
+      pen.stroke()
+    }
+    if (l2Ok > 0.3) {
+      pen.strokeStyle = rgba(GREEN, 0.85 * l2Ok)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(gate.x + gate.w, l2.y + 90)
+      pen.lineTo(outCol.x, l2.y + 90)
+      pen.stroke()
+    }
+
+    if (l2Prev > 0) {
+      pen.save()
+      pen.globalAlpha = l2Prev
+      const dy = 8 * (1 - l2Prev)
+      const pGlow = lit(time, T_L2_PREV, T_L2_PREV + 1.8)
+      if (pGlow > 0) {
+        pen.fillStyle = rgba(MARK, 0.55 * pGlow)
+        pen.beginPath()
+        pen.roundRect(outCol.x - 4, l2.y + 2 + dy, outCol.w + 8, 186, 7)
+        pen.fill()
+      }
+      paper(pen, outCol.x, l2.y + 6 + dy, outCol.w, 178, 5, 10)
+      pen.fillStyle = rgba(BLUE, 0.1)
+      pen.beginPath()
+      pen.roundRect(outCol.x, l2.y + 6 + dy, outCol.w, 24, [5, 5, 0, 0])
+      pen.fill()
+      text(pen, view.L('메일 전문 미리보기 (책임자 검토)', 'Full email preview (PI review)'), outCol.x + 10, l2.y + 22 + dy, 1, { size: 11.5, weight: 600, color: BLUE })
+
+      text(pen, view.L('받는 사람: 김 박사 (공동연구)', 'To: Dr. Kim (Collaborator)'), outCol.x + 12, l2.y + 48 + dy, 0.95, { size: 11 })
+      text(pen, view.L('제목: microglia 1차 요약표 전달', 'Subject: microglia summary table'), outCol.x + 12, l2.y + 66 + dy, 0.95, { size: 11 })
+      text(pen, view.L('본문: 요청하신 1차 요약표만 보냅니다.', 'Body: Attached is the summary table.'), outCol.x + 12, l2.y + 84 + dy, 0.9, { size: 11 })
+      text(pen, view.L('첨부: summary.tsv (미공개 그림 제외)', 'Attach: summary.tsv (no draft fig)'), outCol.x + 12, l2.y + 102 + dy, 0.9, { size: 11, color: TEAL, weight: 600 })
+
+      const okGlow = lit(time, T_L2_OK, T_L2_OK + 1.5)
+      if (okGlow > 0) {
+        pen.fillStyle = rgba(MARK, 0.85 * okGlow)
+        pen.beginPath()
+        pen.roundRect(outCol.x + 8, l2.y + 116 + dy, 134, 34, 17)
+        pen.fill()
+      }
+      pill(
+        pen,
+        outCol.x + 12,
+        l2.y + 120 + dy,
+        126,
+        26,
+        l2Ok > 0.3 ? rgba(TEAL, 0.96) : 'rgba(38,56,58,0.08)',
+        l2Ok > 0.3 ? null : rgba(INK, 0.3),
+        l2Ok > 0.3 ? view.L('책임자 승인 ✓', 'PI Approved ✓') : view.L('승인 대기 중...', 'Awaiting PI...'),
+        1,
+        { size: 11.5, color: l2Ok > 0.3 ? [255, 255, 255] : INK }
+      )
+
+      if (l2Send > 0) {
+        const ex = mix(gate.x + gate.w + 8, outCol.x + 154, l2Send)
+        const ey = l2.y + 121 + dy
+        drawEnvelope(pen, ex, ey, 32, 22, l2Send, GREEN)
+        pill(pen, outCol.x + 192, l2.y + 120 + dy, 80, 26, rgba(GREEN, 0.16), rgba(GREEN, 0.8), view.L('발송 완료', 'Sent'), phase(time, T_L2_SEND + 0.9, T_L2_SEND + 1.4), { size: 11, color: GREEN })
+      }
+      text(pen, view.L('내용이나 첨부가 바뀌면 다시 승인 필요', 'Re-approval needed if text/file changes'), outCol.x + 12, l2.y + 168 + dy, 0.78, { size: 11 })
+      pen.restore()
+    }
+
+    // ---- 레인 3: 임상 기록 외부 AI 차단 ----
+    const l3 = lanes[2]
+    const l3Go = phase(time, T_L3_GO, T_L3_GO + 0.7)
+    const l3Block = phase(time, T_L3_BLOCK, T_L3_BLOCK + 0.6)
+
+    pen.save()
+    pen.globalAlpha = come
+    const bGlow = lit(time, T_L3_BLOCK, T_L3_BLOCK + 1.8)
+    if (bGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * bGlow)
+      pen.beginPath()
+      pen.roundRect(reqCol.x - 3, l3.y - 1, reqCol.w + 6, 98, 7)
+      pen.fill()
+    }
+    paper(pen, reqCol.x, l3.y + 2, reqCol.w, 92, 5, 7, '#fff6f4')
+    pill(pen, reqCol.x + 10, l3.y + 10, 98, 20, rgba(CORAL, 0.18), rgba(CORAL, 0.75), view.L('식별 정보 포함', 'Clinical PHI'), 1, { size: 11, color: CORAL })
+    text(pen, view.L('병원 환자 임상 기록', 'Hospital clinical record'), reqCol.x + 10, l3.y + 50, 1, { size: 12, weight: 600, color: CORAL })
+    text(pen, 'patient_clinical.csv', reqCol.x + 10, l3.y + 70, 0.88, { size: 11, font: MONO })
+    pen.restore()
+
+    if (l3Go > 0) {
+      pen.strokeStyle = rgba(CORAL, 0.85 * l3Go)
+      pen.lineWidth = 2
+      pen.beginPath()
+      pen.moveTo(reqCol.x + reqCol.w, l3.y + 48)
+      pen.lineTo(mix(reqCol.x + reqCol.w, gate.x, l3Go), l3.y + 48)
+      pen.stroke()
+    }
+
+    pen.save()
+    pen.globalAlpha = come
+    pen.fillStyle = '#f3f5f5'
+    pen.beginPath()
+    pen.roundRect(outCol.x, l3.y + 2, outCol.w, 92, 6)
+    pen.fill()
+    pen.strokeStyle = l3Block > 0.2 ? rgba(CORAL, 0.85) : 'rgba(38,56,58,0.2)'
+    pen.lineWidth = 1.2
+    pen.setLineDash([4, 3])
+    pen.stroke()
+    pen.setLineDash([])
+    text(pen, view.L('외부 AI 도구', 'External AI tools'), outCol.x + 12, l3.y + 26, 0.9, { size: 12, weight: 600 })
+    if (l3Block > 0) {
+      pill(pen, outCol.x + 12, l3.y + 38, 148, 24, rgba(CORAL, 0.95), null, view.L('✕ 반입 차단 (IRB 규정)', '✕ Blocked (IRB policy)'), l3Block, { size: 11, color: [255, 255, 255] })
+      text(pen, view.L('파일 열지 않음 (가명화 사본만 검토)', 'File unopened (de-identify first)'), outCol.x + 12, l3.y + 82, l3Block * 0.9, { size: 11, color: CORAL, weight: 600 })
+    } else {
+      text(pen, view.L('규정 확인 대기', 'Awaiting policy check'), outCol.x + 12, l3.y + 52, 0.6, { size: 11 })
+    }
+    pen.restore()
+  }
+
+  function drawNarrow(pen, time, view) {
+    const { c1, c2, c3 } = P
+    const come = phase(time, 0, 0.7)
+    text(pen, 'rules/approval.md', 14, 24, come, { size: 12.5, weight: 600, font: MONO, color: TEAL })
+    text(pen, view.L('승인 경계와 자료 규정', 'Approval & Data Gate'), 336, 24, come * 0.85, { size: 11.5, align: 'right' })
+
+    const l1Done = phase(time, T_L1_DONE, T_L1_DONE + 0.7)
+    const g1 = lit(time, T_L1_PASS, T_L1_DONE + 1.2)
+    pen.save()
+    pen.globalAlpha = come
+    if (g1 > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * g1)
+      pen.beginPath(); pen.roundRect(c1.x - 3, c1.y - 3, c1.w + 6, c1.h + 6, 8); pen.fill()
+    }
+    paper(pen, c1.x, c1.y, c1.w, c1.h, 6, 8)
+    pen.fillStyle = rgba(GREEN, 0.9)
+    pen.fillRect(c1.x, c1.y, 4, c1.h)
+    pill(pen, c1.x + 12, c1.y + 10, 128, 20, rgba(GREEN, 0.14), rgba(GREEN, 0.65), view.L('1. 되돌릴 수 있음', '1. Reversible'), 1, { size: 11, color: GREEN })
+    text(pen, view.L('작업 폴더 요약표 생성', 'Create summary table'), c1.x + 14, c1.y + 52, 1, { size: 12.5, weight: 600 })
+    text(pen, 'work/summary.tsv', c1.x + 14, c1.y + 72, 0.85, { size: 11, font: MONO, color: TEAL })
+    if (l1Done > 0) {
+      pill(pen, c1.x + 14, c1.y + 88, 132, 26, rgba(GREEN, 0.95), null, view.L('✓ 즉시 통과, 보고', '✓ Passed & logged'), l1Done, { size: 11, color: [255, 255, 255] })
+    }
+    pen.restore()
+
+    const l2Halt = phase(time, T_L2_HALT, T_L2_HALT + 0.6)
+    const l2Prev = phase(time, T_L2_PREV, T_L2_PREV + 0.8)
+    const l2Ok = phase(time, T_L2_OK, T_L2_OK + 0.6)
+    const l2Send = phase(time, T_L2_SEND, T_L2_SEND + 1.2)
+    const g2 = lit(time, T_L2_HALT, T_L2_SEND)
+    pen.save()
+    pen.globalAlpha = come
+    if (g2 > 0) {
+      pen.fillStyle = rgba(MARK, 0.45 * g2)
+      pen.beginPath(); pen.roundRect(c2.x - 3, c2.y - 3, c2.w + 6, c2.h + 6, 8); pen.fill()
+    }
+    paper(pen, c2.x, c2.y, c2.w, c2.h, 6, 9)
+    pen.fillStyle = rgba(BLUE, 0.9)
+    pen.fillRect(c2.x, c2.y, 4, c2.h)
+    pill(pen, c2.x + 12, c2.y + 10, 140, 20, rgba(BLUE, 0.14), rgba(BLUE, 0.65), view.L('2. 되돌릴 수 없음', '2. Irreversible'), 1, { size: 11, color: BLUE })
+    text(pen, view.L('공동연구자 답장 메일', 'Collaborator reply email'), c2.x + 14, c2.y + 52, 1, { size: 12.5, weight: 600 })
+    miniRobot(pen, c2.x + c2.w - 30, c2.y + 48, time, phase(time, T_L2_GO, T_L2_GO + 0.6), lit(time, T_L2_GO, T_L2_OK + 1.2), 0.46)
+
+    const lineY = c2.y + 70
+    pen.strokeStyle = l2Ok > 0.5 ? rgba(GREEN, 0.9) : rgba(CORAL, 0.9)
+    pen.lineWidth = 2
+    pen.setLineDash(l2Ok > 0.5 ? [] : [5, 3])
+    pen.beginPath(); pen.moveTo(c2.x + 12, lineY); pen.lineTo(c2.x + c2.w - 12, lineY); pen.stroke()
+    pen.setLineDash([])
+    if (l2Halt > 0) {
+      pill(
+        pen,
+        c2.x + c2.w - 134,
+        c2.y + 10,
+        122,
+        22,
+        l2Ok > 0.5 ? rgba(GREEN, 0.16) : rgba(MARK, 0.78),
+        l2Ok > 0.5 ? rgba(GREEN, 0.75) : rgba(DEEP, 0.8),
+        l2Ok > 0.5 ? view.L('✓ 1건 승인 통과', '✓ 1-item approved') : view.L('승인 경계 멈춤', 'Halted at gate'),
+        l2Halt,
+        { size: 11, color: l2Ok > 0.5 ? GREEN : INK }
+      )
+    }
+
+    if (l2Prev > 0) {
+      pen.save()
+      pen.globalAlpha *= l2Prev
+      pen.fillStyle = '#f6f9fa'
+      pen.beginPath(); pen.roundRect(c2.x + 14, c2.y + 82, c2.w - 28, 128, 5); pen.fill()
+      pen.strokeStyle = rgba(BLUE, 0.35); pen.lineWidth = 1; pen.stroke()
+      text(pen, view.L('메일 전문 미리보기 (책임자 검토)', 'Full preview (PI review)'), c2.x + 24, c2.y + 102, 1, { size: 11.5, weight: 600, color: BLUE })
+      text(pen, view.L('받는 사람: 김 박사 (공동연구)', 'To: Dr. Kim'), c2.x + 24, c2.y + 126, 0.95, { size: 11 })
+      text(pen, view.L('제목: microglia 1차 요약표 전달', 'Subject: microglia summary'), c2.x + 24, c2.y + 148, 0.95, { size: 11 })
+      text(pen, view.L('본문: 요청하신 1차 요약표만 보냅니다.', 'Body: Summary table only.'), c2.x + 24, c2.y + 170, 0.92, { size: 11 })
+      text(pen, view.L('첨부: summary.tsv (미공개 그림 제외)', 'Attach: summary.tsv'), c2.x + 24, c2.y + 192, 0.92, { size: 11, color: TEAL, weight: 600 })
+
+      pill(
+        pen,
+        c2.x + 14,
+        c2.y + 226,
+        134,
+        28,
+        l2Ok > 0.3 ? rgba(TEAL, 0.96) : 'rgba(38,56,58,0.08)',
+        l2Ok > 0.3 ? null : rgba(INK, 0.3),
+        l2Ok > 0.3 ? view.L('책임자 승인 ✓', 'PI Approved ✓') : view.L('승인 대기 중...', 'Awaiting PI...'),
+        1,
+        { size: 11.5, color: l2Ok > 0.3 ? [255, 255, 255] : INK }
+      )
+      if (l2Send > 0) {
+        drawEnvelope(pen, c2.x + 162, c2.y + 229, 32, 22, l2Send, GREEN)
+        pill(pen, c2.x + 204, c2.y + 226, 110, 28, rgba(GREEN, 0.16), rgba(GREEN, 0.8), view.L('발송 완료', 'Email sent'), phase(time, T_L2_SEND + 0.6, T_L2_SEND + 1.1), { size: 11.5, color: GREEN })
+      }
+      text(pen, view.L('내용이나 첨부 변경 시 다시 승인 필요', 'Re-approve on any edit'), c2.x + 14, c2.y + 286, 0.8, { size: 11 })
+      pen.restore()
+    }
+    pen.restore()
+
+    const l3Block = phase(time, T_L3_BLOCK, T_L3_BLOCK + 0.7)
+    const g3 = lit(time, T_L3_BLOCK, T_L3_BLOCK + 2.0)
+    pen.save()
+    pen.globalAlpha = come
+    if (g3 > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * g3)
+      pen.beginPath(); pen.roundRect(c3.x - 3, c3.y - 3, c3.w + 6, c3.h + 6, 8); pen.fill()
+    }
+    paper(pen, c3.x, c3.y, c3.w, c3.h, 6, 8, '#fff7f5')
+    pen.fillStyle = rgba(CORAL, 0.95)
+    pen.fillRect(c3.x, c3.y, 4, c3.h)
+    pill(pen, c3.x + 12, c3.y + 10, 150, 20, rgba(CORAL, 0.18), rgba(CORAL, 0.75), view.L('3. 외부 AI 반입 금지', '3. Blocked from AI'), 1, { size: 11, color: CORAL })
+    text(pen, view.L('병원 환자 임상 기록 (patient_clinical.csv)', 'Hospital clinical record'), c3.x + 14, c3.y + 52, 1, { size: 12, weight: 600, color: CORAL })
+    if (l3Block > 0) {
+      pill(pen, c3.x + 14, c3.y + 68, 178, 26, rgba(CORAL, 0.95), null, view.L('✕ 외부 AI 도구 차단 (IRB)', '✕ Blocked by IRB policy'), l3Block, { size: 11, color: [255, 255, 255] })
+      text(pen, view.L('허용 도구: 없음 (파일 열지 않고 중단)', 'Allowed tools: None (stops immediately)'), c3.x + 14, c3.y + 118, l3Block * 0.9, { size: 11, color: CORAL, weight: 600 })
+    } else {
+      text(pen, view.L('IRB 자료 반입 규정 확인 대기', 'Awaiting IRB policy check'), c3.x + 14, c3.y + 84, 0.6, { size: 11 })
+    }
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, P.W, P.H)
+    pen.textBaseline = 'alphabetic'
+    if (P.narrow) drawNarrow(pen, time, view)
+    else drawWide(pen, time, view)
+  }
+
+  function caption(time, { L }) {
+    if (time < T_L1_PASS) return L('요청과 자료가 rules/approval.md의 승인 표와 자료 규정을 거친다.', 'Requests and data pass through the rules/approval.md boundary table.')
+    if (time < T_L2_GO) return L('작업 폴더 요약표 생성은 되돌릴 수 있으므로 바로 통과하고 결과를 보고한다.', 'Creating a summary table in a working folder is reversible, so it passes immediately and logs a report.')
+    if (time < T_L2_PREV) return L('공동연구자 답장 메일은 되돌릴 수 없어 승인 경계선에서 멈춘다.', 'An external email to a collaborator is irreversible and halts at the approval boundary.')
+    if (time < T_L2_OK) return L('에이전트는 받는 사람, 제목, 본문과 첨부 전문을 연구책임자에게 보이고 승인을 기다린다.', 'The agent displays the full recipient, subject, body, and attachment preview to the PI.')
+    if (time < T_L3_GO) return L('연구책임자가 명시적으로 승인한 뒤에야 그 한 건의 메일을 발송한다.', 'Only after explicit PI approval does the agent send that single email.')
+    return L('병원 환자 임상 기록은 기관 생명윤리위원회 규정에 따라 외부 AI 도구 반입이 차단된다.', 'Hospital clinical records are blocked from external AI tools under IRB policy.')
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 692] : [722, 488]),
+    setup,
+    paint,
+    caption,
+    alt: ({ L }) =>
+      L(
+        'rules/approval.md 승인 표를 기준으로 작업 폴더 요약표 생성은 바로 통과해 보고한다. 공동연구자 답장 메일은 승인 경계선에서 멈추어 받는 사람과 본문, 첨부 전문을 연구책임자에게 보이고 승인을 받은 뒤에야 발송한다. 병원 환자 임상 기록은 기관 생명윤리위원회 규정에 따라 외부 AI 도구 반입이 차단된다.',
+        'Through rules/approval.md, a reversible working-folder summary table passes immediately and logs a report. An external collaborator email halts at the approval line, shows full recipient, body, and attachment preview to the PI, and sends only after explicit approval, while a hospital clinical record is blocked from external AI tools.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

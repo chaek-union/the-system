@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H1 조각 원고의 수정, 조립 검사와 웹과 PDF 빌드</title>
+</head>
+<body>
+<noscript><img src="ch18-h1-book-assembly.png" alt="LLM-Wiki와 5년 연구실 기록에서 책 설계안과 장 계획서, 독립 H1 조각 파일을 거쳐 조립 검사와 웹과 PDF 빌드로 이어지는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 18장. 연구실 기록과 공개 교과서 집필 — H1 조각 조립과 웹과 PDF 빌드.
+ *
+ * 저자가 선별한 LLM-Wiki 논문과 5년 치 연구실 온보딩과 모듈 기록이
+ * 책 설계안(DESIGN.md)과 장 계획서(ch01/PLAN.md)로 정리된다.
+ * 장 본문은 독립 H1 조각 파일(010~040)로 나뉘며, 020-pseudoreplication.md만 고치면
+ * 이웃 절은 건드리지 않은 채 조립 스크립트가 chapter1.md를 만들고 --check(0자 차이)를 통과한다.
+ * 웹 빌드에서는 움직이는 HTML 애니메이션이, PDF 빌드에서는 정적 PNG 대체 그림이 들어간다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const SAGE = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = 'ui-monospace, Menlo, Consolas, monospace'
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 타임라인 (총 29초)
+  const PLAN_AT = 2.6
+  const FRAG_AT = 6.0
+  const EDIT_AT = 10.6
+  const ASSEMBLE_AT = 16.0
+  const CHECK_AT = 20.2
+  const BUILD_AT = 23.0
+  const END = 29.0
+
+  const FRAGS = [
+    { id: '010', file: '010-opening.md', level: 1, titleKo: '1장. 한배새끼 짝짓기', titleEn: 'Ch1. Littermate pairing', col: TEAL },
+    { id: '020', file: '020-pseudoreplication.md', level: 2, titleKo: '마우스 3마리와 절편 18장', titleEn: '3 mice vs 18 slices', col: CORAL, edited: true },
+    { id: '030', file: '030-littermate-pairing.md', level: 2, titleKo: '짝짓기가 줄이는 변이', titleEn: 'Variance cut by pairing', col: BLUE },
+    { id: '035', file: '035-cage-circadian.md', level: 3, titleKo: '케이지와 채혈 시각 통제', titleEn: 'Cage & circadian control', col: PURPLE },
+    { id: '040', file: '040-unit-in-plan.md', level: 2, titleKo: '설계안의 반복 단위', titleEn: 'Unit in study plan', col: SAGE },
+  ]
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 730 : 476
+    P = {
+      W, H, narrow, font: view.font,
+      // wide 4열 배치 / narrow 4행 배치
+      src: narrow ? { x: 12, y: 26, w: 158, h: 112 } : { x: 14, y: 30, w: 150, h: 114 },
+      design: narrow ? { x: 180, y: 26, w: 158, h: 112 } : { x: 14, y: 156, w: 150, h: 122 },
+      plan: narrow ? { x: 12, y: 148, w: 326, h: 98 } : { x: 14, y: 290, w: 150, h: 172 },
+      frags: narrow ? { x: 12, y: 266, w: 222, h: 172 } : { x: 178, y: 30, w: 194, h: 356 },
+      robotBox: narrow ? { x: 242, y: 266, w: 96, h: 172 } : { x: 178, y: 396, w: 194, h: 66 },
+      assembled: narrow ? { x: 12, y: 468, w: 196, h: 116 } : { x: 386, y: 30, w: 166, h: 356 },
+      checkBox: narrow ? { x: 216, y: 468, w: 122, h: 116 } : { x: 386, y: 396, w: 166, h: 66 },
+      web: narrow ? { x: 12, y: 598, w: 158, h: 120 } : { x: 566, y: 30, w: 142, h: 206 },
+      pdf: narrow ? { x: 180, y: 598, w: 158, h: 120 } : { x: 566, y: 250, w: 142, h: 212 },
+    }
+  }
+
+  /* ---- 도형 도구 ---- */
+
+  function txt(pen, x, y, str, alpha, { size = 12, weight = 400, align = 'left', color = INK, font = P.font, maxW } = {}) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    if (maxW) pen.fillText(str, x, y, maxW)
+    else pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function card(pen, x, y, w, h, r = 4, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function pill(pen, x, y, str, bg, fg, alpha, size = 11) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = size + 8
+    pen.fillStyle = rgba(bg, 1)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.fillStyle = rgba(fg, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + h - 5)
+    pen.restore()
+    return w
+  }
+
+  function dotAt(pen, x, y, r, color) {
+    pen.fillStyle = rgba(color, 1)
+    pen.beginPath()
+    pen.arc(x, y, r, 0, Math.PI * 2)
+    pen.fill()
+  }
+
+  function robot(pen, x, y, s, time, busy, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(x, y + 1.2 * Math.sin(1.8 * time))
+    pen.scale(s, s)
+    if (busy > 0) {
+      pen.fillStyle = rgba(MARK, 0.45 * busy)
+      pen.beginPath()
+      pen.arc(0, 0, 38 + 2 * Math.sin(5 * time), 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.strokeStyle = rgba(TEAL, 1)
+    pen.lineWidth = 2.2
+    pen.beginPath()
+    pen.moveTo(0, -20)
+    pen.lineTo(0, -27)
+    pen.stroke()
+    dotAt(pen, 0, -29, 3, TEAL)
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.beginPath()
+    pen.roundRect(-25, -20, 50, 38, 10)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(-19, -13, 38, 22, 7)
+    pen.fill()
+    const blink = Math.sin(time * 1.9) > 0.985 ? 0.15 : 1
+    pen.fillStyle = rgba(INK, 1)
+    for (const ex of [-8, 8]) {
+      pen.beginPath()
+      pen.ellipse(ex, -2, 2.7, 3.6 * blink, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 1. 출발 자료 + DESIGN.md + PLAN.md ---- */
+
+  function drawSourcesAndPlans(pen, time, view) {
+    const { L } = view
+    const c0 = phase(time, 0, 0.8)
+    const { src, design, plan } = P
+
+    // 출발 자료 카드
+    if (c0 > 0) {
+      txt(pen, src.x + 2, src.y - 8, L('출발 자료', 'Source materials'), c0, { size: 11.5, weight: 600, color: TEAL })
+      pen.save()
+      pen.globalAlpha = c0
+      card(pen, src.x, src.y, src.w, src.h, 4, 10)
+      // LLM-Wiki 선별 논문 뭉치
+      const boxW = src.w - 16
+      const y1 = src.y + 10
+      pen.fillStyle = rgba(SAGE, 0.12)
+      pen.beginPath()
+      pen.roundRect(src.x + 8, y1, boxW, 42, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(SAGE, 0.45)
+      pen.lineWidth = 0.9
+      pen.stroke()
+      txt(pen, src.x + 15, y1 + 17, 'LLM-Wiki', 1, { size: 11.5, weight: 600, color: TEAL })
+      txt(pen, src.x + 15, y1 + 33, L('원문 확인 선별 논문', 'Curated lab papers'), 0.85, { size: 11, maxW: boxW - 14 })
+
+      // 5년 연구실 기록
+      const y2 = y1 + 50
+      pen.fillStyle = rgba(BLUE, 0.12)
+      pen.beginPath()
+      pen.roundRect(src.x + 8, y2, boxW, 42, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(BLUE, 0.45)
+      pen.lineWidth = 0.9
+      pen.stroke()
+      txt(pen, src.x + 15, y2 + 17, L('5년 연구실 기록', '5-year lab notes'), 1, { size: 11.5, weight: 600, color: BLUE })
+      txt(pen, src.x + 15, y2 + 33, L('동물실 온보딩, 모듈', 'Onboarding & modules'), 0.85, { size: 11, maxW: boxW - 14 })
+      pen.restore()
+    }
+
+    // DESIGN.md
+    const c1 = phase(time, PLAN_AT, PLAN_AT + 0.8)
+    if (c1 > 0) {
+      pen.save()
+      pen.globalAlpha = c1
+      if (P.narrow) txt(pen, design.x + 2, design.y - 8, 'DESIGN.md', 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      card(pen, design.x, design.y, design.w, design.h, 4, 10)
+      const act = lit(time, PLAN_AT, PLAN_AT + 1.8)
+      if (act > 0) {
+        pen.fillStyle = rgba(MARK, 0.28 * act)
+        pen.beginPath()
+        pen.roundRect(design.x + 3, design.y + 3, design.w - 6, design.h - 6, 3)
+        pen.fill()
+      }
+      txt(pen, design.x + 10, design.y + 20, 'DESIGN.md', 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      const lines = [
+        L('- 독자: 신입생, 학부', '- Audience: new trainees'),
+        L('- 3부 구성 고정', '- 3-part structure fixed'),
+        L('- 선별 논문만 인용', '- Verified citations only'),
+        L('- 조립본 직접 수정 금지', '- Never edit built file'),
+      ]
+      lines.forEach((ln, i) => {
+        const ly = design.y + (P.narrow ? 39 : 42) + i * (P.narrow ? 18 : 20)
+        if (ly < design.y + design.h - 6) txt(pen, design.x + 10, ly, ln, 0.9, { size: 11, maxW: design.w - 18 })
+      })
+      pen.restore()
+    }
+
+    // ch01/PLAN.md (들여쓰기 트리)
+    const c2 = phase(time, PLAN_AT + 1.2, PLAN_AT + 2.0)
+    if (c2 > 0) {
+      pen.save()
+      pen.globalAlpha = c2
+      card(pen, plan.x, plan.y, plan.w, plan.h, 4, 10)
+      txt(pen, plan.x + 10, plan.y + 19, 'ch01/PLAN.md', 1, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      if (!P.narrow) txt(pen, plan.x + 10, plan.y + 36, L('들여쓰기로 깊이 지정', 'Indent sets heading level'), 0.72, { size: 11, maxW: plan.w - 18 })
+
+      if (P.narrow) {
+        // 좁은 화면에서는 2열로 깔끔히
+        FRAGS.forEach((f, i) => {
+          const col = i < 3 ? 0 : 1
+          const row = i < 3 ? i : i - 3
+          const fx = plan.x + 10 + col * 158 + (f.level - 1) * 7
+          const fy = plan.y + 39 + row * 21
+          const hi = f.edited ? lit(time, EDIT_AT - 0.3, ASSEMBLE_AT + 1.0) : 0
+          if (hi > 0) {
+            pen.fillStyle = rgba(MARK, 0.55 * hi)
+            pen.fillRect(fx - 3, fy - 12, 140, 16)
+          }
+          txt(pen, fx, fy, `H${f.level} ${f.id}`, 1, { size: 11, weight: 600, font: MONO, color: f.col })
+          txt(pen, fx + 46, fy, L(f.titleKo, f.titleEn), 0.88, { size: 11, maxW: 94 })
+        })
+      } else {
+        FRAGS.forEach((f, i) => {
+          const indent = (f.level - 1) * 10
+          const fy = plan.y + 58 + i * 22
+          const hi = f.edited ? lit(time, EDIT_AT - 0.3, ASSEMBLE_AT + 1.2) : 0
+          if (hi > 0) {
+            pen.fillStyle = rgba(MARK, 0.55 * hi)
+            pen.beginPath()
+            pen.roundRect(plan.x + 8, fy - 13, plan.w - 16, 18, 3)
+            pen.fill()
+          }
+          txt(pen, plan.x + 10 + indent, fy, `H${f.level}`, 1, { size: 11, weight: 600, font: MONO, color: f.col })
+          txt(pen, plan.x + 32 + indent, fy, f.id, 0.95, { size: 11, weight: 600, font: MONO, color: INK })
+          txt(pen, plan.x + 58 + indent, fy, L(f.titleKo, f.titleEn), 0.85, { size: 11, maxW: plan.w - 64 - indent })
+        })
+      }
+      pen.restore()
+    }
+  }
+
+  /* ---- 2. 독립 H1 조각 파일 (010~040) + 에이전트 ---- */
+
+  function drawFragments(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.frags
+    const come = phase(time, FRAG_AT, FRAG_AT + 0.6)
+    if (come <= 0) return
+
+    txt(pen, x + 2, y - 8, L('독립 H1 조각 파일 (ch01/)', 'Standalone H1 files (ch01/)'), come, { size: 11.5, weight: 600, color: TEAL })
+
+    const slotH = P.narrow ? 31 : 64
+    const gap = P.narrow ? 4 : 8
+    const editOn = phase(time, EDIT_AT, EDIT_AT + 0.7)
+    const editFlash = lit(time, EDIT_AT, ASSEMBLE_AT - 0.2)
+    const fragBoxes = []
+
+    FRAGS.forEach((f, i) => {
+      const fCome = phase(time, FRAG_AT + i * 0.28, FRAG_AT + i * 0.28 + 0.55)
+      if (fCome <= 0) return
+      const fy = y + i * (slotH + gap)
+      fragBoxes.push([x + w, fy + slotH / 2])
+      const untouched = !f.edited && time >= EDIT_AT + 0.4
+      const focus = f.edited ? editFlash : 0
+
+      pen.save()
+      pen.globalAlpha = fCome * (untouched && time < ASSEMBLE_AT ? 0.68 : 1)
+      if (focus > 0) {
+        pen.fillStyle = rgba(MARK, 0.65 * focus)
+        pen.beginPath()
+        pen.roundRect(x - 4, fy - 4, w + 8, slotH + 8, 6)
+        pen.fill()
+      }
+      card(pen, x, fy, w, slotH, 4, 9)
+
+      // 왼쪽 색 띠
+      pen.fillStyle = rgba(f.col, 0.9)
+      pen.beginPath()
+      pen.roundRect(x, fy, 4.5, slotH, [4, 0, 0, 4])
+      pen.fill()
+
+      // 파일명 + H1 표시
+      txt(pen, x + 11, fy + (P.narrow ? 14 : 18), `# ${f.file}`, 1, { size: 11, weight: 600, font: MONO, color: f.edited && editOn > 0.3 ? CORAL : TEAL, maxW: w - 18 })
+
+      if (!P.narrow) {
+        txt(pen, x + 11, fy + 35, L(f.titleKo, f.titleEn), 0.92, { size: 11.5, weight: 600, maxW: w - 20 })
+        // 본문 줄 표현
+        const lineY = fy + 46
+        const lineW = w - 24
+        if (f.edited && editOn > 0) {
+          // 고친 문장 노란 형광 -> 수정됨
+          pen.fillStyle = rgba(MARK, 0.72 * (1 - 0.45 * phase(time, ASSEMBLE_AT, ASSEMBLE_AT + 1.5)))
+          pen.fillRect(x + 11, lineY - 3, lineW * editOn, 11)
+          txt(pen, x + 13, lineY + 6, L('절편 18장 ≠ 독립 표본', '18 slices ≠ independent n'), editOn, { size: 11, weight: 600, color: INK, maxW: lineW - 4 })
+        } else {
+          pen.fillStyle = rgba(INK, 0.24)
+          pen.fillRect(x + 11, lineY, lineW * 0.86, 3)
+          pen.fillRect(x + 11, lineY + 6, lineW * 0.62, 3)
+        }
+        if (untouched) {
+          txt(pen, x + w - 8, fy + 56, L('유지', 'untouched'), 0.65, { size: 11, align: 'right', color: INK })
+        }
+      } else {
+        // 좁은 화면 1줄 요약
+        const status = f.edited && editOn > 0.3
+          ? (time >= ASSEMBLE_AT ? L('수정 완료 ✓', 'edited ✓') : L('수정 중', 'editing'))
+          : (untouched ? L('유지', 'kept') : L(f.titleKo, f.titleEn))
+        txt(pen, x + 11, fy + 27, status, 0.9, { size: 11, weight: f.edited && editOn > 0.3 ? 600 : 400, color: f.edited && editOn > 0.3 ? CORAL : INK, maxW: w - 18 })
+      }
+      pen.restore()
+    })
+
+    // 에이전트 카드 (020만 열어서 수정)
+    const rCome = phase(time, EDIT_AT - 0.6, EDIT_AT + 0.2)
+    if (rCome > 0) {
+      const rb = P.robotBox
+      pen.save()
+      pen.globalAlpha = rCome
+      card(pen, rb.x, rb.y, rb.w, rb.h, 4, 10)
+      const busy = lit(time, EDIT_AT, ASSEMBLE_AT)
+      if (P.narrow) {
+        robot(pen, rb.x + rb.w / 2, rb.y + 52, 0.68, time, busy, rCome)
+        txt(pen, rb.x + rb.w / 2, rb.y + 98, L('AI 에이전트', 'AI agent'), 0.95, { size: 11, weight: 600, align: 'center' })
+        pill(pen, rb.x + 10, rb.y + 114, L('020만 수정', 'Edit 020'), CORAL, [255, 255, 255], 1, 11)
+        txt(pen, rb.x + rb.w / 2, rb.y + 154, L('이웃 절 유지', 'Others kept'), 0.78, { size: 11, align: 'center' })
+      } else {
+        robot(pen, rb.x + 34, rb.y + 34, 0.66, time, busy, rCome)
+        txt(pen, rb.x + 68, rb.y + 26, L('020 조각만 수정', 'Edits 020 only'), 1, { size: 11.5, weight: 600, color: CORAL, maxW: rb.w - 74 })
+        txt(pen, rb.x + 68, rb.y + 46, L('이웃 절 변동 0', '0 neighbor edits'), 0.85, { size: 11, maxW: rb.w - 74 })
+      }
+      pen.restore()
+    }
+    P.fragBoxes = fragBoxes
+  }
+
+  /* ---- 3. 조립본 chapter1.md + --check ---- */
+
+  function drawAssembled(pen, time, view) {
+    const { L } = view
+    const { x, y, w, h } = P.assembled
+    const come = phase(time, ASSEMBLE_AT - 0.3, ASSEMBLE_AT + 0.5)
+    if (come <= 0) return
+
+    txt(pen, x + 2, y - 8, 'chapter1.md', come, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+
+    pen.save()
+    pen.globalAlpha = come
+    card(pen, x, y, w, h, 4, 12)
+
+    // 각 조각이 PLAN.md 깊이로 조립됨
+    const startY = y + (P.narrow ? 14 : 22)
+    const stepY = P.narrow ? 19 : 60
+    const checkSweep = clamp((time - CHECK_AT) / 1.8)
+
+    FRAGS.forEach((f, i) => {
+      const slotIn = phase(time, ASSEMBLE_AT + i * 0.45, ASSEMBLE_AT + i * 0.45 + 0.6)
+      if (slotIn <= 0) return
+      const sy = startY + i * stepY
+      const hashes = '#'.repeat(f.level)
+      const indent = (f.level - 1) * (P.narrow ? 6 : 8)
+      const isChecked = checkSweep > (i + 0.6) / FRAGS.length
+
+      // 조각에서 날아오는 짧은 선 (wide)
+      if (!P.narrow && P.fragBoxes && slotIn > 0 && slotIn < 0.98) {
+        const [fx, fy] = P.fragBoxes[i]
+        pen.strokeStyle = rgba(f.edited ? DEEP : f.col, 0.85 * Math.sin(Math.PI * slotIn))
+        pen.lineWidth = f.edited ? 2.4 : 1.5
+        pen.beginPath()
+        pen.moveTo(fx, fy)
+        pen.lineTo(mix(fx, x, slotIn), mix(fy, sy + 10, slotIn))
+        pen.stroke()
+      }
+
+      if (f.edited) {
+        const glow = lit(time, ASSEMBLE_AT + 0.45, CHECK_AT + 0.4)
+        pen.fillStyle = rgba(MARK, 0.2 + 0.42 * glow)
+        pen.beginPath()
+        pen.roundRect(x + 7, sy - (P.narrow ? 8 : 11), w - 14, P.narrow ? 16 : 48, 3)
+        pen.fill()
+      }
+
+      if (P.narrow) {
+        txt(pen, x + 10 + indent, sy + 4, `${hashes} ${f.id}`, slotIn, { size: 11, weight: 600, font: MONO, color: f.col })
+        txt(pen, x + 60 + indent, sy + 4, L(f.titleKo, f.titleEn), slotIn * 0.9, { size: 11, maxW: w - 84 - indent })
+        if (isChecked) txt(pen, x + w - 10, sy + 4, '✓', 1, { size: 11, weight: 600, align: 'right', color: SAGE })
+      } else {
+        txt(pen, x + 10 + indent, sy + 4, hashes, slotIn, { size: 11.5, weight: 600, font: MONO, color: f.col })
+        const hw = 8 * f.level + 6
+        txt(pen, x + 10 + indent + hw, sy + 4, L(f.titleKo, f.titleEn), slotIn, { size: 11, weight: 600, maxW: w - 34 - indent - hw })
+        // 본문 막대
+        pen.fillStyle = rgba(f.edited ? CORAL : INK, f.edited ? 0.55 : 0.24)
+        pen.fillRect(x + 10 + indent, sy + 14, (w - 26 - indent) * 0.92 * slotIn, 3.2)
+        pen.fillStyle = rgba(INK, 0.22)
+        pen.fillRect(x + 10 + indent, sy + 22, (w - 26 - indent) * 0.72 * slotIn, 3)
+        if (isChecked) txt(pen, x + w - 10, sy + 5, '✓', 1, { size: 11.5, weight: 600, align: 'right', color: SAGE })
+      }
+    })
+
+    // 스캔 노란 막대 (--check 실행 중)
+    if (checkSweep > 0 && checkSweep < 1) {
+      const scanY = mix(y + 10, y + h - 28, checkSweep)
+      pen.fillStyle = rgba(MARK, 0.55)
+      pen.fillRect(x + 4, scanY - 6, w - 8, 12)
+    }
+
+    // 하단 경고 라벨 (wide)
+    if (!P.narrow) {
+      pen.fillStyle = rgba(INK, 0.06)
+      pen.beginPath()
+      pen.roundRect(x + 10, y + h - 28, w - 20, 20, 3)
+      pen.fill()
+      txt(pen, x + w / 2, y + h - 14, L('배포본, 직접 수정 금지', 'Built file, read-only'), 0.85, { size: 11, weight: 600, align: 'center', color: INK })
+    }
+    pen.restore()
+
+    // --check 터미널 박스
+    const ck = phase(time, CHECK_AT - 0.3, CHECK_AT + 0.3)
+    const ok = phase(time, CHECK_AT + 1.4, CHECK_AT + 2.0)
+    if (ck > 0) {
+      const cb = P.checkBox
+      pen.save()
+      pen.globalAlpha = ck
+      pen.fillStyle = rgba(INK, 0.95)
+      pen.beginPath()
+      pen.roundRect(cb.x, cb.y, cb.w, cb.h, 5)
+      pen.fill()
+      txt(pen, cb.x + 10, cb.y + 21, '$ assemble --check', 0.92, { size: 11, weight: 600, font: MONO, color: [233, 238, 238], maxW: cb.w - 18 })
+      if (ok > 0) {
+        pill(pen, cb.x + 10, cb.y + (P.narrow ? 38 : 34), L('0자 차이, 통과 ✓', '0 drift, pass ✓'), SAGE, [255, 255, 255], ok, 11)
+        if (P.narrow) txt(pen, cb.x + 10, cb.y + 84, L('조립본 직접 수정 금지', 'Do not edit built md'), ok * 0.85, { size: 11, color: [233, 238, 238], maxW: cb.w - 18 })
+      } else {
+        txt(pen, cb.x + 10, cb.y + 44, L('조각 대조 중...', 'Checking drift...'), 0.85, { size: 11, color: MARK })
+      }
+      pen.restore()
+    }
+  }
+
+  /* ---- 4. 웹 (움직이는 HTML) + PDF (정적 PNG 대체) ---- */
+
+  function drawBuilds(pen, time, view) {
+    const { L } = view
+    const b1 = phase(time, BUILD_AT, BUILD_AT + 0.8)
+    const b2 = phase(time, BUILD_AT + 1.0, BUILD_AT + 1.8)
+    const { web, pdf } = P
+
+    if (b1 > 0 && !P.narrow) {
+      txt(pen, web.x + 2, web.y - 8, L('웹과 PDF 자동 빌드', 'Web & PDF auto-build'), b1, { size: 11.5, weight: 600, color: TEAL })
+    }
+
+    // 웹 화면 카드 (움직이는 애니메이션)
+    if (b1 > 0) {
+      pen.save()
+      pen.globalAlpha = b1
+      card(pen, web.x, web.y, web.w, web.h, 5, 11)
+      // 브라우저 상단 막대
+      pen.fillStyle = rgba(TEAL, 0.14)
+      pen.beginPath()
+      pen.roundRect(web.x, web.y, web.w, 22, [5, 5, 0, 0])
+      pen.fill()
+      for (let i = 0; i < 3; i++) dotAt(pen, web.x + 10 + i * 7, web.y + 11, 2.2, i === 0 ? CORAL : i === 1 ? DEEP : SAGE)
+      txt(pen, web.x + 34, web.y + 15, 'chaek.org', 0.95, { size: 11, weight: 600, font: MONO, color: TEAL })
+
+      // 본문 줄 + 라이브 캔버스
+      const cx = web.x + 10
+      const cw = web.w - 20
+      const boxY = web.y + (P.narrow ? 30 : 48)
+      const boxH = P.narrow ? 48 : 86
+      if (!P.narrow) {
+        pen.fillStyle = rgba(INK, 0.26)
+        pen.fillRect(cx, web.y + 30, cw * 0.85, 3)
+        pen.fillRect(cx, web.y + 37, cw * 0.6, 3)
+      }
+      pen.fillStyle = '#e9eeee'
+      pen.beginPath()
+      pen.roundRect(cx, boxY, cw, boxH, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(TEAL, 0.45)
+      pen.lineWidth = 1
+      pen.stroke()
+
+      // 움직이는 막대들 (실제 라이브 HTML 느낌)
+      const phaseAnim = (time * 1.4) % (Math.PI * 2)
+      const bars = [0.42, 0.68, 0.55, 0.82]
+      bars.forEach((v, i) => {
+        const bw = (cw - 24) / 4
+        const hMax = boxH - 18
+        const bh = hMax * clamp(v + 0.14 * Math.sin(phaseAnim + i * 1.1))
+        pen.fillStyle = rgba(i === 3 ? CORAL : TEAL, 0.82)
+        pen.fillRect(cx + 8 + i * (bw + 3), boxY + boxH - 10 - bh, bw - 1, bh)
+      })
+      // 재생 막대
+      pen.fillStyle = rgba(TEAL, 0.9)
+      const prog = ((time - BUILD_AT) / 5) % 1
+      pen.fillRect(cx + 6, boxY + boxH - 5, (cw - 12) * clamp(prog < 0 ? 0.8 : prog), 2.5)
+
+      pill(pen, cx, web.y + web.h - (P.narrow ? 30 : 54), L('웹: HTML 재생', 'Web: live HTML'), TEAL, [255, 255, 255], 1, 11)
+      if (!P.narrow) txt(pen, cx, web.y + web.h - 14, 'ch01_anim01.html', 0.8, { size: 11, font: MONO, maxW: cw })
+      pen.restore()
+    }
+
+    // PDF 인쇄 페이지 카드 (정적 PNG 대체)
+    if (b2 > 0) {
+      pen.save()
+      pen.globalAlpha = b2
+      card(pen, pdf.x, pdf.y, pdf.w, pdf.h, 3, 11)
+      // 인쇄 머리글
+      txt(pen, pdf.x + 10, pdf.y + 16, 'book.pdf', 0.95, { size: 11, weight: 600, font: MONO, color: INK })
+      txt(pen, pdf.x + pdf.w - 10, pdf.y + 16, 'p.14', 0.6, { size: 11, align: 'right', font: MONO })
+      pen.fillStyle = rgba(INK, 0.16)
+      pen.fillRect(pdf.x + 10, pdf.y + 21, pdf.w - 20, 0.8)
+
+      const cx = pdf.x + 10
+      const cw = pdf.w - 20
+      const boxY = pdf.y + (P.narrow ? 30 : 48)
+      const boxH = P.narrow ? 48 : 86
+      if (!P.narrow) {
+        pen.fillStyle = rgba(INK, 0.24)
+        pen.fillRect(cx, pdf.y + 30, cw * 0.9, 3)
+        pen.fillRect(cx, pdf.y + 37, cw * 0.7, 3)
+      }
+      // 정적 PNG 프레임 (움직이지 않는 완성 상태)
+      pen.fillStyle = '#f5f7f7'
+      pen.beginPath()
+      pen.roundRect(cx, boxY, cw, boxH, 3)
+      pen.fill()
+      pen.strokeStyle = rgba(BLUE, 0.55)
+      pen.lineWidth = 1
+      pen.stroke()
+      const staticBars = [0.45, 0.65, 0.55, 0.86]
+      staticBars.forEach((v, i) => {
+        const bw = (cw - 24) / 4
+        const hMax = boxH - 16
+        const bh = hMax * v
+        pen.fillStyle = rgba(i === 3 ? CORAL : BLUE, 0.8)
+        pen.fillRect(cx + 8 + i * (bw + 3), boxY + boxH - 8 - bh, bw - 1, bh)
+      })
+
+      pill(pen, cx, pdf.y + pdf.h - (P.narrow ? 30 : 54), L('PDF: 정적 PNG', 'PDF: static PNG'), BLUE, [255, 255, 255], 1, 11)
+      if (!P.narrow) txt(pen, cx, pdf.y + pdf.h - 14, 'anim01_still.png', 0.8, { size: 11, font: MONO, maxW: cw })
+      pen.restore()
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawSourcesAndPlans(pen, time, view)
+    drawFragments(pen, time, view)
+    drawAssembled(pen, time, view)
+    drawBuilds(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 730] : [722, 476]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < PLAN_AT) return L('저자가 원문을 확인해 선별한 LLM-Wiki 논문과 5년 치 연구실 온보딩과 모듈 기록이 교과서의 출발 자료가 된다.', 'Curated LLM-Wiki papers and five years of lab onboarding notes and modules form the starting material.')
+      if (time < FRAG_AT) return L('책 설계안(DESIGN.md)에 독자와 구성을 고정하고 장 계획서(ch01/PLAN.md)에 들여쓰기로 절의 깊이와 순서를 정한다.', 'DESIGN.md fixes audience and structure, while ch01/PLAN.md sets section order and heading depth by indentation.')
+      if (time < EDIT_AT) return L('장 본문은 010부터 040까지 독립된 H1 조각 파일로 나뉘어 관리된다.', 'The chapter is split into standalone H1 section files from 010 to 040.')
+      if (time < ASSEMBLE_AT) return L('수정이 필요하면 에이전트는 020-pseudoreplication.md 조각 하나만 열어 고친다. 이웃 절 파일은 건드리지 않는다.', 'When revising, the agent edits only 020-pseudoreplication.md while neighboring section files stay untouched.')
+      if (time < CHECK_AT) return L('조립 스크립트가 PLAN.md의 순서와 깊이대로 H1 조각을 모아 배포용 chapter1.md를 만든다.', 'The assembler stitches the H1 files into chapter1.md using the order and depths declared in PLAN.md.')
+      if (time < BUILD_AT) return L('--check 검사가 원본 조각과 조립본을 대조해 0자 차이를 확인한다. 배포용 장 파일은 직접 고치지 않는다.', 'Running --check verifies zero character drift between source fragments and the built chapter.')
+      return L('검증을 마친 장은 웹에서 움직이는 HTML 애니메이션으로, 인쇄용 PDF에서는 정적 PNG 대체 그림으로 함께 빌드된다.', 'The verified chapter builds to live HTML animation on the web and pairs with its static PNG fallback for print PDF.')
+    },
+    alt: ({ L }) =>
+      L(
+        '선별 논문 LLM-Wiki와 5년 연구실 기록이 DESIGN.md와 ch01/PLAN.md를 거쳐 010~040 독립 H1 파일로 나뉜다. 020 조각만 수정한 뒤 조립 스크립트가 chapter1.md를 만들고 --check로 0자 차이를 확인하며 웹용 HTML 애니메이션과 PDF용 정적 PNG가 함께 빌드된다.',
+        'Curated LLM-Wiki papers and five-year lab notes feed DESIGN.md and ch01/PLAN.md with standalone H1 files 010–040. Editing only 020 triggers assembly of chapter1.md with zero-drift --check verification, pairing live HTML animation on the web with a static PNG fallback in PDF.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내용, 틀, 기록의 분리와 슬라이드 재생성</title>
+</head>
+<body>
+<noscript><img src="ch16-content-frame-log.png" alt="발표 설계안의 내용, 틀, 기록 세 장과 내용만 슬라이드로 출력되고 수정 의견이 내용을 거쳐 슬라이드를 재생성하는 과정" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 16장. 설계안에서 나오는 슬라이드와 보고서.
+ *
+ * 발표 설계안을 내용(독자에게 말할 사실), 틀(배치와 순서), 기록(경위와 받은 의견) 세 장으로
+ * 나눈다. 오직 내용의 문장만 슬라이드 화면에 들어가며, 틀의 "가설 소개"와 기록의 "단정하지
+ * 않습니다"는 화면 밖으로 차단한다. 발표 뒤 수정 의견이 오면 슬라이드를 바로 고치지 않고
+ * 내용 표(C2)를 먼저 고친 뒤 슬라이드를 깨끗하게 다시 만든다.
+ */
+(() => {
+  const { mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PURPLE = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (t, a, b) => phase(t, a, a + 0.35) * (1 - phase(t, b, b + 0.55))
+
+  // 시각(초)
+  const T_SPLIT = 0.2      // 내용 · 틀 · 기록 세 장
+  const T_FLOW = 5.4       // 내용 C1, C2 -> 슬라이드 S1 출력
+  const T_BLOCK = 11.0     // 틀("가설 소개")과 기록("단정하지 않습니다") 화면 차단
+  const T_COMMENT = 16.8   // 발표 후 수정 의견 도착 -> 슬라이드 직접 수정 금지, 내용으로 이동
+  const T_EDIT_C = 20.4    // 내용 C2에 B07 반영
+  const T_REGEN = 23.6     // 내용에서 슬라이드 S1 재생성
+  const END = 30.0
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 696 : 482
+
+    const sContent = narrow
+      ? { x: 10, y: 26, w: 320, h: 132 }
+      : { x: 14, y: 28, w: 308, h: 146 }
+
+    const sFrame = narrow
+      ? { x: 10, y: 172, w: 156, h: 118 }
+      : { x: 14, y: 190, w: 308, h: 124 }
+
+    const sLog = narrow
+      ? { x: 174, y: 172, w: 156, h: 118 }
+      : { x: 14, y: 330, w: 308, h: 134 }
+
+    const review = narrow
+      ? { x: 10, y: 306, w: 320, h: 58 }
+      : { x: 368, y: 28, w: 340, h: 66 }
+
+    const slide = narrow
+      ? { x: 10, y: 382, w: 320, h: 196 }
+      : { x: 368, y: 114, w: 340, h: 214 }
+
+    const blocked = narrow
+      ? { x: 10, y: 594, w: 320, h: 88 }
+      : { x: 368, y: 348, w: 340, h: 116 }
+
+    P = { W, H, narrow, sContent, sFrame, sLog, review, slide, blocked, font: view.font }
+  }
+
+  function txt(pen, x, y, str, a, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (a <= 0 || !str) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, a)
+    pen.fillText(str, x, y)
+  }
+
+  function paper(pen, x, y, w, h, r = 5, blur = 11) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 2.5
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.16)'
+    pen.lineWidth = 0.85
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function filename(pen, str, x, y, a) {
+    if (a <= 0) return
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 11.5px ${MONO}`
+    pen.textAlign = 'left'
+    const dot = str.lastIndexOf('.')
+    if (dot < 0) {
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(str, x, y)
+    } else {
+      const stem = str.slice(0, dot)
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(stem, x, y)
+      pen.fillStyle = rgba(TEAL, 1)
+      pen.fillText(str.slice(dot), x + pen.measureText(stem).width, y)
+    }
+    pen.restore()
+  }
+
+  function badge(pen, x, y, label, col, a, { h = 18, px = 7, size = 11, filled = true } = {}) {
+    if (a <= 0) return 0
+    pen.save()
+    pen.globalAlpha = a
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(label).width + px * 2
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fillStyle = filled ? rgba(col, 1) : rgba(col, 0.14)
+    pen.fill()
+    pen.fillStyle = filled ? '#fff' : rgba(col, 1)
+    pen.textAlign = 'center'
+    pen.fillText(label, x + w / 2, y + h * 0.72)
+    pen.restore()
+    return w
+  }
+
+  function way(a, b, bend, t) {
+    const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend]
+    return [0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i])
+  }
+
+  function curve(pen, a, b, bend, grown, color, width = 1.6, dash = []) {
+    if (grown <= 0) return
+    pen.save()
+    pen.strokeStyle = color
+    pen.lineWidth = width
+    pen.setLineDash(dash)
+    pen.beginPath()
+    for (let i = 0; i <= 24; i++) pen[i ? 'lineTo' : 'moveTo'](...way(a, b, bend, (grown * i) / 24))
+    pen.stroke()
+    pen.restore()
+  }
+
+  function arrowHead(pen, a, b, bend, color, aAlpha) {
+    if (aAlpha <= 0) return
+    const p1 = way(a, b, bend, 0.9)
+    const p2 = way(a, b, bend, 1)
+    const ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0])
+    pen.save()
+    pen.fillStyle = rgba(color, aAlpha)
+    pen.beginPath()
+    pen.moveTo(p2[0], p2[1])
+    pen.lineTo(p2[0] - 7 * Math.cos(ang - 0.45), p2[1] - 7 * Math.sin(ang - 0.45))
+    pen.lineTo(p2[0] - 7 * Math.cos(ang + 0.45), p2[1] - 7 * Math.sin(ang + 0.45))
+    pen.closePath()
+    pen.fill()
+    pen.restore()
+  }
+
+  function spark(pen, a, b, bend, t, col = DEEP) {
+    if (t <= 0 || t >= 1) return
+    const e = phase(t, 0, 1)
+    for (let i = 0; i < 6; i++) {
+      const at = e - 0.04 * i
+      if (at < 0) break
+      const [x, y] = way(a, b, bend, at)
+      pen.fillStyle = rgba(col, 0.9 - 0.14 * i)
+      pen.beginPath()
+      pen.arc(x, y, 3.6 - 0.42 * i, 0, Math.PI * 2)
+      pen.fill()
+    }
+  }
+
+  /* ---- 왼쪽: 설계안 3장 (내용 / 틀 / 기록) ---- */
+
+  function drawContentSheet(pen, time, view) {
+    const come = phase(time, T_SPLIT, T_SPLIT + 0.7)
+    if (come <= 0) return
+    const { x, y, w, h } = P.sContent
+    const { L } = view
+    const edit = phase(time, T_EDIT_C, T_EDIT_C + 0.8)
+    const editGlow = lit(time, T_EDIT_C, T_REGEN + 0.8)
+    const flow1 = lit(time, T_FLOW, T_FLOW + 2.0)
+    const flow2 = lit(time, T_FLOW + 1.4, T_FLOW + 3.4)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, '2026-11-27-review.md', x + 2, y - 7, come)
+    if (editGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.48 * editGlow)
+      pen.beginPath()
+      pen.roundRect(x - 4, y - 4, w + 8, h + 8, 8)
+      pen.fill()
+    }
+    paper(pen, x, y, w, h, 5, 11)
+
+    // 상단 컬러 띠 + 제목
+    pen.fillStyle = rgba(GREEN, 0.14)
+    pen.fillRect(x + 1, y + 1, w - 2, 26)
+    badge(pen, x + 8, y + 5, L('내용', 'Content'), GREEN, 1, { h: 18, px: 8, size: 11 })
+    txt(pen, x + (view.lang === 'en' ? 76 : 56), y + 18, L('독자에게 말할 사실과 주장', 'Facts & claims for audience'), 0.88, { size: 11, weight: 600, color: GREEN })
+
+    // C1
+    const r1y = y + 48
+    if (flow1 > 0) {
+      pen.fillStyle = rgba(MARK, 0.58 * flow1)
+      pen.fillRect(x + 8, r1y - 14, w - 16, 22)
+    }
+    txt(pen, x + 12, r1y, 'C1', 1, { size: 11.5, weight: 600, font: MONO, color: GREEN })
+    txt(pen, x + 38, r1y, L('한배새끼 11쌍 모두 LPS 점수 높음', 'LPS score higher in all 11 pairs'), 0.95, { size: 11.5 })
+
+    // C2 (발표 후 B07 반영)
+    const r2y = y + (P.narrow ? 82 : 86)
+    if (flow2 > 0 || editGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.62 * Math.max(flow2, editGlow))
+      pen.fillRect(x + 8, r2y - 14, w - 16, 24)
+    } else if (edit > 0.5) {
+      pen.fillStyle = rgba(GREEN, 0.12)
+      pen.fillRect(x + 8, r2y - 14, w - 16, 24)
+    }
+    txt(pen, x + 12, r2y, 'C2', 1, { size: 11.5, weight: 600, font: MONO, color: edit > 0.5 ? CORAL : GREEN })
+    const c2Text = edit > 0.5
+      ? L('12쌍 중 B07 1쌍 서열 부족 제외', 'Pair B07 excluded (<10k reads)')
+      : L('12쌍 중 1쌍 서열 부족으로 제외', '1 of 12 pairs excluded (<10k)')
+    txt(pen, x + 38, r2y, c2Text, 1, { size: 11.5, weight: edit > 0.5 ? 600 : 400 })
+    if (edit > 0.3) {
+      badge(pen, x + w - 58, r2y - 13, L('① 수정', '① Edit'), CORAL, edit, { h: 18, px: 6, size: 11 })
+    }
+
+    // C3
+    const r3y = y + (P.narrow ? 114 : 124)
+    txt(pen, x + 12, r3y, 'C3', 0.72, { size: 11.5, weight: 600, font: MONO, color: GREEN })
+    txt(pen, x + 38, r3y, L('혈청 IL-6 상관 기준 미달 (p=0.0476)', 'IL-6 corr. missed cutoff (p=0.0476)'), 0.72, { size: 11.5 })
+    pen.restore()
+  }
+
+  function drawFrameSheet(pen, time, view) {
+    const come = phase(time, T_SPLIT + 1.0, T_SPLIT + 1.7)
+    if (come <= 0) return
+    const { x, y, w, h } = P.sFrame
+    const { L } = view
+    const blk = lit(time, T_BLOCK, T_BLOCK + 2.5)
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, x, y, w, h, 5, 10)
+    pen.fillStyle = rgba(BLUE, 0.14)
+    pen.fillRect(x + 1, y + 1, w - 2, 26)
+    badge(pen, x + 8, y + 5, L('틀', 'Frame'), BLUE, 1, { h: 18, px: 8, size: 11 })
+    txt(pen, x + (view.lang === 'en' ? 68 : 42), y + 18, P.narrow ? L('순서, 배치', 'Layout') : L('순서, 위치, 배치 규칙', 'Order & layout slots'), 0.9, { size: 11, weight: 600, color: BLUE })
+
+    txt(pen, x + 11, y + 48, P.narrow ? 'S1: C1,C2 + Fig.1a' : L('S1: C1, C2 (왼쪽 Fig. 1a 배치)', 'S1: C1, C2 (Fig. 1a on left)'), 0.92, { size: 11, font: P.narrow ? MONO : P.font })
+    txt(pen, x + 11, y + 70, P.narrow ? 'S2: C3 + Fig.1b' : L('S2: C3 (기준과 p값 나란히)', 'S2: C3 (Cutoff next to p-value)'), 0.72, { size: 11, font: P.narrow ? MONO : P.font })
+
+    // 틀 이름표: "가설 소개" (화면에 새어 나가면 안 됨)
+    const tagY = y + 92
+    if (blk > 0) {
+      pen.fillStyle = rgba(MARK, 0.5 * blk)
+      pen.fillRect(x + 7, tagY - 13, w - 14, 22)
+    } else {
+      pen.fillStyle = rgba(CORAL, 0.1)
+      pen.fillRect(x + 7, tagY - 13, w - 14, 22)
+    }
+    txt(pen, x + 11, tagY + 1, P.narrow ? L('"가설 소개" 차단', '"Intro" blocked') : L('구획 이름: "가설 소개" (화면 문구 금지)', 'Slot label: "Hypothesis intro" (off-screen)'), 0.95, { size: 11, weight: 600, color: CORAL })
+    pen.restore()
+  }
+
+  function drawLogSheet(pen, time, view) {
+    const come = phase(time, T_SPLIT + 2.0, T_SPLIT + 2.7)
+    if (come <= 0) return
+    const { x, y, w, h } = P.sLog
+    const { L } = view
+    const blk = lit(time, T_BLOCK + 1.2, T_BLOCK + 3.6)
+    const logged = phase(time, T_EDIT_C + 0.3, T_EDIT_C + 1.0)
+
+    pen.save()
+    pen.globalAlpha = come
+    paper(pen, x, y, w, h, 5, 10)
+    pen.fillStyle = rgba(PURPLE, 0.14)
+    pen.fillRect(x + 1, y + 1, w - 2, 26)
+    badge(pen, x + 8, y + 5, L('기록', 'Log'), PURPLE, 1, { h: 18, px: 8, size: 11 })
+    txt(pen, x + (view.lang === 'en' ? 54 : 56), y + 18, P.narrow ? L('커밋, PR', 'Commit') : L('커밋 메시지, 받은 의견과 답', 'Commit & PR rationale'), 0.9, { size: 11, weight: 600, color: PURPLE })
+
+    txt(pen, x + 11, y + 48, P.narrow ? L('Q: IL-6 때문?', 'Q: Due to IL-6?') : L('책임자 질문: "혈청 IL-6 때문인가?"', 'PI asked: "Is it caused by IL-6?"'), 0.8, { size: 11 })
+
+    const repY = y + 72
+    if (blk > 0) {
+      pen.fillStyle = rgba(MARK, 0.5 * blk)
+      pen.fillRect(x + 7, repY - 13, w - 14, 22)
+    } else {
+      pen.fillStyle = rgba(CORAL, 0.1)
+      pen.fillRect(x + 7, repY - 13, w - 14, 22)
+    }
+    txt(pen, x + 11, repY + 1, P.narrow ? L('"단정 안 함" 차단', '"Not proven" off') : L('답변: "단정하지 않습니다" (화면 금지)', 'Reply: "We do not claim..." (off-screen)'), 0.95, { size: 11, weight: 600, color: CORAL })
+
+    // 발표 후 의견도 기록에 남김
+    if (logged > 0) {
+      const ly = y + (P.narrow ? 98 : 104)
+      pen.fillStyle = rgba(PURPLE, 0.12 * logged)
+      pen.fillRect(x + 7, ly - 13, w - 14, 22)
+      txt(pen, x + 11, ly + 1, P.narrow ? L('커밋: C2 B07 추가', 'Log: C2 +B07') : L('커밋 기록: 질문 반영해 C2에 B07 추가', 'Commit log: added B07 to C2 after talk'), logged, { size: 11, weight: 600, color: PURPLE })
+    }
+    pen.restore()
+  }
+
+  /* ---- 오른쪽: 발표 후 의견 카드 + 실제 슬라이드 프레임 + 화면 차단 트레이 ---- */
+
+  function drawReviewCard(pen, time, view) {
+    const { x, y, w, h } = P.review
+    const { L } = view
+    const rev = phase(time, T_COMMENT, T_COMMENT + 0.8)
+    const revGlow = lit(time, T_COMMENT, T_EDIT_C + 0.5)
+
+    pen.save()
+    if (rev <= 0) {
+      // 발표 전: 규칙 요약 배너
+      const pre = phase(time, T_FLOW - 0.6, T_FLOW)
+      pen.globalAlpha = pre
+      pen.fillStyle = 'rgba(255,255,255,0.72)'
+      pen.strokeStyle = rgba(GREEN, 0.4)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.roundRect(x, y, w, h, 6)
+      pen.fill()
+      pen.stroke()
+      badge(pen, x + 10, y + 10, L('출력 규칙', 'Rule'), GREEN, 1, { h: 18, px: 7, size: 11 })
+      txt(pen, x + (view.lang === 'en' ? 62 : 76), y + 23, L('슬라이드 문장은 오직 내용에서만 생성', 'Slide text comes ONLY from Content'), 0.95, { size: 11.5, weight: 600 })
+      txt(pen, x + 10, y + 46, L('틀은 배치만 결정, 기록은 커밋에 보관', 'Frame sets layout only, Log stays in commits'), 0.72, { size: 11 })
+    } else {
+      pen.globalAlpha = rev
+      if (revGlow > 0) {
+        pen.fillStyle = rgba(MARK, 0.55 * revGlow)
+        pen.beginPath()
+        pen.roundRect(x - 4, y - 4, w + 8, h + 8, 8)
+        pen.fill()
+      }
+      paper(pen, x, y, w, h, 6, 11)
+      badge(pen, x + 10, y + 8, L('발표 후 의견', 'Review comment'), CORAL, 1, { h: 18, px: 8, size: 11 })
+      txt(pen, x + 10, y + (P.narrow ? 44 : 47), L('"12쌍 중 제외한 1쌍의 이름을 화면에 적어 주세요"', '"Please name the excluded litter pair on S1"'), 0.95, { size: 11.5, weight: 600 })
+      if (!P.narrow) {
+        txt(pen, x + w - 10, y + 21, L('슬라이드 직접 수정 ✕ → 내용 먼저', 'Do not patch slide → edit Content'), 0.85, { size: 11, weight: 600, align: 'right', color: CORAL })
+      }
+    }
+    pen.restore()
+  }
+
+  function drawSlide(pen, time, view) {
+    const come = phase(time, T_FLOW - 0.5, T_FLOW + 0.3)
+    if (come <= 0) return
+    const { x, y, w, h } = P.slide
+    const { L } = view
+    const c1 = phase(time, T_FLOW + 0.5, T_FLOW + 1.3)
+    const c2 = phase(time, T_FLOW + 1.8, T_FLOW + 2.6)
+    const regen = phase(time, T_REGEN, T_REGEN + 1.0)
+    const regenGlow = lit(time, T_REGEN, T_REGEN + 2.2)
+
+    pen.save()
+    pen.globalAlpha = come
+    filename(pen, '2026-11-27.pptx (S1)', x + 2, y - 7, come)
+
+    if (regenGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * regenGlow)
+      pen.beginPath()
+      pen.roundRect(x - 4, y - 4, w + 8, h + 8, 8)
+      pen.fill()
+    }
+    paper(pen, x, y, w, h, 5, 14)
+
+    // 슬라이드 상단 얇은 청록 바
+    pen.fillStyle = rgba(TEAL, 1)
+    pen.fillRect(x, y, w, 5)
+
+    // 재생성 스윕 효과
+    if (regen > 0 && regen < 1) {
+      const sx = x + w * regen
+      const g = pen.createLinearGradient(sx - 38, 0, sx + 4, 0)
+      g.addColorStop(0, rgba(MARK, 0))
+      g.addColorStop(1, rgba(MARK, 0.55))
+      pen.fillStyle = g
+      pen.fillRect(Math.max(x, sx - 38), y + 5, Math.min(42, sx - x), h - 5)
+    }
+
+    // 제목 (C1에서 옴)
+    const titleGlow = lit(time, T_FLOW + 0.6, T_FLOW + 1.8)
+    if (titleGlow > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * titleGlow)
+      pen.fillRect(x + 12, y + 14, w - 24, 24)
+    }
+    txt(pen, x + 14, y + 32, L('한배새끼 11쌍 모두 높은 LPS 염증 반응', 'Higher LPS inflammation in all 11 pairs'), c1, { size: P.narrow ? 12.5 : 13.5, weight: 600 })
+    badge(pen, x + w - 42, y + 14, 'C1', GREEN, c1, { h: 17, px: 6, size: 11, filled: false })
+
+    // 왼쪽: Fig. 1a (틀의 배치 규칙대로 왼쪽에 놓임)
+    const fx = x + 14
+    const fy = y + 48
+    const fw = P.narrow ? 136 : 152
+    const fh = h - 98
+    pen.fillStyle = '#f2f6f6'
+    pen.strokeStyle = rgba(BLUE, 0.35)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.roundRect(fx, fy, fw, fh, 4)
+    pen.fill()
+    pen.stroke()
+    txt(pen, fx + 8, fy + 16, 'Fig. 1a', c1 * 0.9, { size: 11, weight: 600, font: MONO, color: TEAL })
+
+    // 11쌍 기울기 선 (실제 데이터 느낌)
+    if (c1 > 0) {
+      const pairs = [[0.78, 0.32], [0.85, 0.42], [0.68, 0.24], [0.74, 0.38], [0.82, 0.28], [0.64, 0.20]]
+      pairs.forEach(([a, b]) => {
+        pen.strokeStyle = rgba(TEAL, 0.7 * c1)
+        pen.lineWidth = 1.4
+        pen.beginPath()
+        pen.moveTo(fx + 22, fy + 22 + a * (fh - 38))
+        pen.lineTo(fx + fw - 22, fy + 22 + b * (fh - 38))
+        pen.stroke()
+      })
+      txt(pen, fx + 22, fy + fh - 6, L('식염수', 'Saline'), c1 * 0.7, { size: 11, align: 'center' })
+      txt(pen, fx + fw - 22, fy + fh - 6, 'LPS', c1 * 0.7, { size: 11, align: 'center' })
+    }
+
+    // 오른쪽: 핵심 수치 요약 (C1)
+    const rx = fx + fw + 12
+    const rw = x + w - rx - 12
+    txt(pen, rx, fy + 22, '+1.13', c1, { size: 20, weight: 600, font: MONO, color: TEAL })
+    txt(pen, rx, fy + 40, L('평균 염증 점수 차', 'Mean score diff'), c1 * 0.8, { size: 11 })
+    txt(pen, rx, fy + 60, 'p = 0.0010', c1 * 0.9, { size: 11.5, weight: 600, font: MONO, color: INK })
+    txt(pen, rx, fy + 78, L('11 / 11쌍 상승', '11 / 11 higher'), c1 * 0.85, { size: 11, color: GREEN })
+
+    // 하단 주석 (C2에서 옴 -> 재생성 시 B07 반영!)
+    const footY = y + h - 34
+    const footLit = Math.max(lit(time, T_FLOW + 1.8, T_FLOW + 3.0), regenGlow)
+    pen.fillStyle = footLit > 0 ? rgba(MARK, 0.65 * footLit) : (regen > 0.5 ? rgba(GREEN, 0.12) : rgba(INK, 0.04))
+    pen.beginPath()
+    pen.roundRect(x + 12, footY, w - 24, 24, 4)
+    pen.fill()
+
+    const footText = regen > 0.5
+      ? L('12쌍 중 B07 1쌍은 서열 부족으로 제외', 'Pair B07 (1/12) excluded (<10k reads)')
+      : L('12쌍 가운데 1쌍은 서열 부족으로 제외', '1 of 12 pairs excluded (<10k reads)')
+    txt(pen, x + 18, footY + 16, footText, c2, { size: 11, weight: regen > 0.5 ? 600 : 400, color: regen > 0.5 ? TEAL : INK })
+    if (regen > 0.4) {
+      badge(pen, x + w - 74, y + 48, L('② 재생성', '② Rebuilt'), GREEN, regen, { h: 18, px: 7, size: 11 })
+    }
+    pen.restore()
+  }
+
+  function drawBlockedTray(pen, time, view) {
+    const come = phase(time, T_BLOCK, T_BLOCK + 0.8)
+    if (come <= 0) return
+    const { x, y, w, h } = P.blocked
+    const { L } = view
+
+    pen.save()
+    pen.globalAlpha = come
+    pen.fillStyle = 'rgba(255,255,255,0.65)'
+    pen.strokeStyle = rgba(CORAL, 0.45)
+    pen.lineWidth = 1.2
+    pen.setLineDash([5, 3])
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 6)
+    pen.fill()
+    pen.stroke()
+    pen.setLineDash([])
+
+    txt(pen, x + 12, y + 21, L('화면 밖으로 차단된 항목 (슬라이드 미출력)', 'Kept off-screen (never printed on slides)'), 0.95, { size: 11.5, weight: 600, color: CORAL })
+
+    // 차단 1: 틀 이름표
+    const b1y = y + 32
+    pen.fillStyle = '#fff'
+    pen.strokeStyle = rgba(BLUE, 0.4)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.roundRect(x + 10, b1y, w - 20, 24, 4)
+    pen.fill()
+    pen.stroke()
+    txt(pen, x + 18, b1y + 16, L('✕ "가설 소개"', '✕ "Hypothesis intro"'), 1, { size: 11.5, weight: 600, color: CORAL })
+    txt(pen, x + w - 18, b1y + 16, L('틀: 배치만 사용', 'Frame: layout only'), 0.85, { size: 11, align: 'right', color: BLUE })
+
+    // 차단 2: 기록 답변
+    const b2y = y + (P.narrow ? 58 : 66)
+    const b2a = phase(time, T_BLOCK + 1.0, T_BLOCK + 1.7)
+    if (b2a > 0) {
+      pen.save()
+      pen.globalAlpha = b2a
+      pen.fillStyle = '#fff'
+      pen.strokeStyle = rgba(PURPLE, 0.4)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.roundRect(x + 10, b2y, w - 20, 24, 4)
+      pen.fill()
+      pen.stroke()
+      txt(pen, x + 18, b2y + 16, L('✕ "단정하지 않습니다"', '✕ "We do not claim..."'), 1, { size: 11.5, weight: 600, color: CORAL })
+      txt(pen, x + w - 18, b2y + 16, L('기록: 커밋 보관', 'Log: commit only'), 0.85, { size: 11, align: 'right', color: PURPLE })
+      pen.restore()
+    }
+    pen.restore()
+  }
+
+  /* ---- 흐름선과 차단선 ---- */
+
+  function drawFlowLinks(pen, time) {
+    const { sContent, sFrame, sLog, review, slide, blocked } = P
+
+    // 1. 내용 -> 슬라이드 (실선, 초록)
+    const g1 = phase(time, T_FLOW, T_FLOW + 0.9)
+    if (g1 > 0) {
+      const a1 = P.narrow ? [sContent.x + 110, sContent.y + sContent.h] : [sContent.x + sContent.w, sContent.y + 52]
+      const b1 = P.narrow ? [slide.x + 110, slide.y] : [slide.x, slide.y + 32]
+      const a2 = P.narrow ? [sContent.x + 210, sContent.y + sContent.h] : [sContent.x + sContent.w, sContent.y + 88]
+      const b2 = P.narrow ? [slide.x + 210, slide.y] : [slide.x, slide.y + slide.h - 22]
+
+      if (!P.narrow) {
+        curve(pen, a1, b1, -0.05, g1, rgba(GREEN, 0.85), 1.9)
+        if (g1 > 0.85) arrowHead(pen, a1, b1, -0.05, GREEN, g1)
+        spark(pen, a1, b1, -0.05, (time - T_FLOW - 0.1) / 0.9, GREEN)
+
+        curve(pen, a2, b2, 0.1, g1, rgba(GREEN, 0.85), 1.9)
+        if (g1 > 0.85) arrowHead(pen, a2, b2, 0.1, GREEN, g1)
+        spark(pen, a2, b2, 0.1, (time - T_FLOW - 1.3) / 0.9, GREEN)
+
+        // 재생성 스파크 (수정된 C2 -> 슬라이드 하단)
+        spark(pen, a2, b2, 0.1, (time - T_REGEN + 0.3) / 0.9, DEEP)
+      }
+    }
+
+    // 2. 틀 -> 슬라이드 배치 (점선, 파랑 — 글자 아닌 배치만)
+    const gf = phase(time, T_FLOW + 0.8, T_FLOW + 1.5)
+    if (gf > 0 && !P.narrow) {
+      const a = [sFrame.x + sFrame.w, sFrame.y + 44]
+      const b = [slide.x, slide.y + 100]
+      curve(pen, a, b, 0, gf, rgba(BLUE, 0.55), 1.4, [4, 4])
+    }
+
+    // 3. 틀 "가설 소개" & 기록 "단정하지 않습니다" -> 차단 트레이
+    const gb = phase(time, T_BLOCK, T_BLOCK + 0.9)
+    if (gb > 0 && !P.narrow) {
+      curve(pen, [sFrame.x + sFrame.w, sFrame.y + 92], [blocked.x, blocked.y + 44], 0.08, gb, rgba(CORAL, 0.6), 1.4, [4, 3])
+      curve(pen, [sLog.x + sLog.w, sLog.y + 72], [blocked.x, blocked.y + 78], 0, gb, rgba(CORAL, 0.6), 1.4, [4, 3])
+    }
+
+    // 4. 발표 후 의견 -> 내용 C2 (① 내용 먼저 수정! 좁은 화면은 오른쪽 바깥 여백 x=340으로 우회)
+    const gr = phase(time, T_COMMENT + 1.2, T_EDIT_C + 0.2)
+    if (gr > 0) {
+      if (P.narrow) {
+        const rx = 341
+        const yFrom = review.y + 29
+        const yTo = sContent.y + 82
+        pen.save()
+        pen.strokeStyle = rgba(CORAL, 0.9 * gr)
+        pen.lineWidth = 2
+        pen.beginPath()
+        pen.moveTo(review.x + review.w, yFrom)
+        pen.lineTo(rx, yFrom)
+        pen.lineTo(rx, yTo)
+        pen.lineTo(sContent.x + sContent.w, yTo)
+        pen.stroke()
+        if (gr > 0.85) arrowHead(pen, [rx, yTo], [sContent.x + sContent.w, yTo], 0, CORAL, gr)
+        pen.restore()
+      } else {
+        const a = [review.x, review.y + 36]
+        const b = [sContent.x + sContent.w, sContent.y + 82]
+        curve(pen, a, b, -0.18, gr, rgba(CORAL, 0.9), 2)
+        if (gr > 0.85) arrowHead(pen, a, b, -0.18, CORAL, gr)
+        spark(pen, a, b, -0.18, (time - T_COMMENT - 1.3) / 1.4, CORAL)
+      }
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawFlowLinks(pen, time)
+    drawContentSheet(pen, time, view)
+    drawFrameSheet(pen, time, view)
+    drawLogSheet(pen, time, view)
+    drawReviewCard(pen, time, view)
+    drawSlide(pen, time, view)
+    drawBlockedTray(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 696] : [722, 482]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_FLOW) return L('발표 설계안을 내용(사실과 주장), 틀(배치), 기록(경위와 답변) 세 장으로 분리한다.', 'A slide plan splits cleanly into Content (claims), Frame (layout), and Log (rationale).')
+      if (time < T_BLOCK) return L('슬라이드 S1의 제목과 주석은 오직 내용 표의 C1, C2 문장에서만 흘러나온다.', 'The title and footnote of slide S1 flow solely from sentences C1 and C2 in Content.')
+      if (time < T_COMMENT) return L('틀의 구획 이름 "가설 소개"와 기록의 답변 "단정하지 않습니다"는 화면 밖으로 차단한다.', 'Frame labels like "Hypothesis intro" and Log replies stay strictly off the slide.')
+      if (time < T_EDIT_C) return L('발표 뒤 수정 의견이 들어오면 발표 파일을 바로 손대지 않고 설계안의 내용 표로 돌아간다.', 'When a review comment arrives, the edit routes back to Content instead of patching the slide directly.')
+      if (time < T_REGEN) return L('내용 표의 C2에 제외한 쌍 B07을 먼저 반영하고, 고친 경위는 기록(커밋)에 적는다.', 'Sentence C2 in Content is updated with pair B07 first, while the reason is logged in the commit.')
+      return L('갱신된 내용에서 슬라이드 S1을 다시 만들면 B07이 깔끔하게 반영되고 불필요한 말은 끼어들지 않는다.', 'Regenerating S1 from the updated Content inserts B07 cleanly while keeping Frame and Log off-screen.')
+    },
+    alt: ({ L }) =>
+      L(
+        '발표 설계안이 내용, 틀, 기록 세 장으로 나뉜다. 내용 표의 C1, C2만 슬라이드 S1로 출력되고 틀의 가설 소개와 기록의 답변은 화면 밖으로 차단된다. 수정 의견이 오면 내용 표의 C2를 B07로 먼저 고친 뒤 슬라이드를 재생성한다.',
+        'A slide plan separates into Content, Frame and Log sheets. Only Content sentences C1 and C2 flow onto slide S1 while Frame labels and Log replies stay off-screen. A post-talk review comment updates C2 in Content first and cleanly regenerates slide S1.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한배새끼 6배와 24마리의 생물학적 반복과 72장 뇌 절편의 기술적 반복 구분</title>
+</head>
+<body>
+<noscript><img src="ch12-biological-replicates.png" alt="6배 24마리의 한배새끼 블록에서 마우스 1마리의 해마 관상 뇌 절편 3장을 1값으로 평균해 n=6배로 분석하는 과정과 72절편 독립 계산의 위양성 위험 비교" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 12장. 실험의 설계안.
+ *
+ * 6개 한배새끼 블록(배 1~6, 배마다 4처리 마우스 1마리씩 총 24마리)을 그린다.
+ * 마우스 1마리에서 자른 해마 CA1 관상 뇌 절편 3장(기술적 반복)이 평균되어
+ * 마우스 1마리의 1값(생물학적 반복)으로 합쳐지는 과정을 보여 준다.
+ * 아래 그래프는 모의 데이터에서 실제 표준오차와 95% 신뢰구간을 계산해,
+ * 72장 절편을 독립 표본으로 셀 때 오차 막대가 과소추정되어 위양성이 늘어나는 이유를 대조한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+  const lit = (time, from, to) => phase(time, from, from + 0.35) * (1 - phase(time, to, to + 0.45))
+
+  const END = 30
+
+  // Deterministic simulated data (모의 데이터): 6 littermate paired differences
+  // (LPS + isotype) - (LPS + anti-IL-6R), with 3 correlated brain slices per mouse.
+  // Litter-level spread is realistic; slices within a mouse cluster tightly (±1.1 μm²).
+  const LITTER_MEANS = [14.2, -5.8, 11.4, -2.4, 9.6, 3.0] // n = 6 litters, mean = +5.00, SD = 7.93, SE = 3.24
+  const SLICE_OFFSETS = [-1.1, 0.2, 0.9]
+  const SLICE_DIFFS = LITTER_MEANS.flatMap((m) => SLICE_OFFSETS.map((d) => m + d)) // 18 paired slice diffs (from 36 LPS slices of 72 total)
+
+  function stats(arr, tCrit) {
+    const n = arr.length
+    const mean = arr.reduce((s, v) => s + v, 0) / n
+    const varSum = arr.reduce((s, v) => s + (v - mean) ** 2, 0)
+    const sd = Math.sqrt(varSum / (n - 1))
+    const se = sd / Math.sqrt(n)
+    const ci = tCrit * se
+    return { n, mean, sd, se, ci, tStat: mean / se }
+  }
+  // Exact critical t values: df=17 (naive 18 pairs) -> 2.110; df=5 (true n=6 litters) -> 2.571
+  const NAIVE = stats(SLICE_DIFFS, 2.11) // mean 5.00, SE ~1.72, 95% CI [1.37, 8.63] -> FALSE POSITIVE (excludes 0!)
+  const PROPER = stats(LITTER_MEANS, 2.571) // mean 5.00, SE 3.24, 95% CI [-3.33, 13.33] -> crosses 0 (honest!)
+
+  // Example 3 coronal sections from Litter 1 (LPS + isotype mouse)
+  const FOCUS_SLICES = [61.4, 64.2, 62.8]
+  const FOCUS_MEAN = +(FOCUS_SLICES.reduce((a, b) => a + b, 0) / 3).toFixed(1)
+
+  let P
+
+  function setup(view) {
+    const { narrow, L } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 726 : 478
+
+    const groups = [
+      { id: 0, label: L('식염수+대조', 'Sal+Iso'), hue: BLUE },
+      { id: 1, label: L('식염수+차단', 'Sal+Ab'), hue: GREEN },
+      { id: 2, label: L('LPS+대조', 'LPS+Iso'), hue: CORAL },
+      { id: 3, label: L('LPS+차단', 'LPS+Ab'), hue: PLUM },
+    ]
+
+    const topL = narrow ? { x: 10, y: 26, w: 330, h: 192 } : { x: 16, y: 32, w: 344, h: 234 }
+    const topR = narrow ? { x: 10, y: 242, w: 330, h: 204 } : { x: 374, y: 32, w: 332, h: 234 }
+    const bot = narrow ? { x: 10, y: 472, w: 330, h: 242 } : { x: 16, y: 286, w: 690, h: 178 }
+
+    P = { W, H, narrow, groups, topL, topR, bot, font: view.font }
+  }
+
+  function paper(pen, x, y, w, h, r = 4, blur = 12) {
+    pen.save()
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = blur
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.strokeStyle = 'rgba(38,56,58,0.18)'
+    pen.lineWidth = 0.8
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+  }
+
+  function text(pen, x, y, str, alpha = 1, { size = 12, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0) return
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+  }
+
+  function pill(pen, x, y, w, h, bg, fg, str, alpha = 1, size = 11) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.fillStyle = rgba(bg, 0.16)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, h / 2)
+    pen.fill()
+    pen.strokeStyle = rgba(bg, 0.5)
+    pen.lineWidth = 0.9
+    pen.stroke()
+    text(pen, x + w / 2, y + h * 0.72, str, 1, { size, weight: 600, align: 'center', color: fg })
+    pen.restore()
+  }
+
+  /** Clean stylized adult mouse silhouette (body + ear + snout + tail) */
+  function drawMouse(pen, cx, cy, hue, scale, alpha, highlighted = 0) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(cx, cy)
+    pen.scale(scale, scale)
+
+    if (highlighted > 0) {
+      pen.fillStyle = rgba(MARK, 0.8 * highlighted)
+      pen.beginPath()
+      pen.ellipse(0, 0, 17, 11, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+
+    // Tail curving left
+    pen.strokeStyle = rgba(hue, 0.85)
+    pen.lineWidth = 1.6
+    pen.beginPath()
+    pen.moveTo(-9, 2)
+    pen.quadraticCurveTo(-15, 0, -14, -5)
+    pen.stroke()
+
+    // Body ellipse
+    pen.fillStyle = rgba(hue, 0.92)
+    pen.beginPath()
+    pen.ellipse(-1, 1, 8.5, 5.2, 0, 0, Math.PI * 2)
+    pen.fill()
+
+    // Head
+    pen.beginPath()
+    pen.ellipse(7.5, 0.5, 4.5, 3.6, 0.12, 0, Math.PI * 2)
+    pen.fill()
+
+    // Rounded ear
+    pen.fillStyle = rgba(hue, 0.75)
+    pen.beginPath()
+    pen.arc(5.6, -3.4, 2.7, 0, Math.PI * 2)
+    pen.fill()
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.arc(5.6, -3.4, 1.1, 0, Math.PI * 2)
+    pen.fill()
+
+    // Tiny eye
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.arc(9.2, -0.3, 1.0, 0, Math.PI * 2)
+    pen.fill()
+    pen.restore()
+  }
+
+  /** Realistic coronal mouse brain section with bilateral curved hippocampus CA1 & Iba1+ soma dots */
+  function drawCoronalSlice(pen, cx, cy, scale, alpha, sliceIdx, valStr, litAmt) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.translate(cx, cy)
+    pen.scale(scale, scale)
+
+    if (litAmt > 0) {
+      pen.fillStyle = rgba(MARK, 0.55 * litAmt)
+      pen.beginPath()
+      pen.ellipse(0, 0, 34, 26, 0, 0, Math.PI * 2)
+      pen.fill()
+    }
+
+    // Coronal brain cortex outline (bilateral lobes with dorsal midline cleft)
+    pen.fillStyle = '#f6f8f8'
+    pen.strokeStyle = rgba(INK, 0.55)
+    pen.lineWidth = 1.2
+    pen.beginPath()
+    pen.moveTo(0, -18)
+    pen.bezierCurveTo(10, -23, 27, -15, 28, -2)
+    pen.bezierCurveTo(29, 12, 18, 20, 6, 18)
+    pen.quadraticCurveTo(0, 16, -6, 18)
+    pen.bezierCurveTo(-18, 20, -29, 12, -28, -2)
+    pen.bezierCurveTo(-27, -15, -10, -23, 0, -18)
+    pen.closePath()
+    pen.fill()
+    pen.stroke()
+
+    // Bilateral curved hippocampus (CA1 bands)
+    for (const side of [-1, 1]) {
+      pen.save()
+      pen.scale(side, 1)
+      pen.fillStyle = rgba(CORAL, 0.24)
+      pen.strokeStyle = rgba(CORAL, 0.85)
+      pen.lineWidth = 1.2
+      pen.beginPath()
+      pen.moveTo(3, -8)
+      pen.quadraticCurveTo(15, -11, 17, -1)
+      pen.quadraticCurveTo(12, 3, 5, -2)
+      pen.closePath()
+      pen.fill()
+      pen.stroke()
+
+      // Microglia Iba1+ soma spots inside CA1 (distinct tiny dots slightly shifted per slice)
+      const spots = [
+        [7, -6],
+        [12, -5 + (sliceIdx - 1) * 0.8],
+        [14, -1.5],
+      ]
+      pen.fillStyle = rgba(CORAL, 0.95)
+      for (const [sx, sy] of spots) {
+        pen.beginPath()
+        pen.arc(sx, sy, 1.5, 0, Math.PI * 2)
+        pen.fill()
+      }
+      pen.restore()
+    }
+
+    // Third ventricle slit
+    pen.strokeStyle = rgba(INK, 0.3)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.moveTo(0, -2)
+    pen.lineTo(0, 8)
+    pen.stroke()
+
+    pen.restore()
+    text(pen, cx, cy + 31 * scale, valStr, alpha, { size: 11, weight: 600, align: 'center', font: MONO, color: CORAL })
+  }
+
+  function drawLitters(pen, time, view) {
+    const { topL, groups, narrow } = P
+    const come = phase(time, 0, 0.7)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    text(pen, topL.x + 2, topL.y - 8, view.L('1. 한배새끼 블록 6배 (성체 마우스 24마리)', '1. 6 littermate blocks (24 adult mice)'), 0.95, {
+      size: 11.5,
+      weight: 600,
+    })
+    paper(pen, topL.x, topL.y, topL.w, topL.h, 4, 13)
+
+    const padX = 10
+    const padY = 10
+    const cols = 2
+    const rows = 3
+    const gapX = 8
+    const gapY = narrow ? 6 : 8
+    const bw = (topL.w - 2 * padX - gapX) / cols
+    const bh = narrow ? 42 : 53
+
+    for (let l = 0; l < 6; l++) {
+      const a = phase(time, 0.4 + l * 0.52, 1.0 + l * 0.52)
+      if (a <= 0) continue
+      const col = l % cols
+      const row = Math.floor(l / cols)
+      const bx = topL.x + padX + col * (bw + gapX)
+      const by = topL.y + padY + row * (bh + gapY)
+
+      const isFocusLitter = l === 0
+      const focusLit = isFocusLitter ? lit(time, 4.6, 12.2) : 0
+      const blockCountLit = phase(time, 13.8, 15.0)
+
+      pen.save()
+      pen.globalAlpha *= a
+      pen.fillStyle = focusLit > 0 ? rgba(MARK, 0.25 * focusLit) : rgba(TEAL, 0.05)
+      pen.beginPath()
+      pen.roundRect(bx, by, bw, bh, 4)
+      pen.fill()
+      pen.strokeStyle = focusLit > 0 ? rgba(DEEP, 0.8) : blockCountLit > 0 ? rgba(TEAL, 0.5) : rgba(INK, 0.2)
+      pen.lineWidth = focusLit > 0 ? 1.4 : 0.9
+      pen.stroke()
+
+      text(pen, bx + 7, by + (narrow ? 14 : 16), view.L(`배 ${l + 1}`, `Litter ${l + 1}`), 0.9, {
+        size: 11,
+        weight: 600,
+        color: TEAL,
+      })
+
+      // 4 littermate mice inside this block
+      for (let m = 0; m < 4; m++) {
+        const mx = bx + (narrow ? 22 + m * 36 : 24 + m * 38)
+        const my = by + (narrow ? 29 : 36)
+        const mLit = isFocusLitter && m === 2 ? Math.max(lit(time, 4.8, 12.2), phase(time, 26.5, 27.5) * 0.4) : 0
+        drawMouse(pen, mx, my, groups[m].hue, narrow ? 0.78 : 0.9, 1, mLit)
+      }
+      pen.restore()
+    }
+
+    // Legend along bottom of litter panel
+    const legY = topL.y + topL.h - (narrow ? 14 : 18)
+    const legA = phase(time, 1.4, 2.2)
+    groups.forEach((g, idx) => {
+      const gx = narrow ? topL.x + 12 + idx * 80 : topL.x + 12 + idx * 83
+      pen.fillStyle = rgba(g.hue, legA)
+      pen.beginPath()
+      pen.arc(gx + 4, legY - 4, 4, 0, Math.PI * 2)
+      pen.fill()
+      text(pen, gx + 12, legY, g.label, legA * 0.88, { size: 11 })
+    })
+
+    pen.restore()
+  }
+
+  function drawBrainCollapse(pen, time, view) {
+    const { topR, narrow } = P
+    const come = phase(time, 5.2, 6.0)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    text(
+      pen,
+      topR.x + 2,
+      topR.y - 8,
+      view.L('2. 마우스 1마리 → 해마 절편 3장 → 1값으로 합침', '2. 1 mouse → 3 coronal slices → 1 mouse value'),
+      0.95,
+      { size: 11.5, weight: 600 }
+    )
+    paper(pen, topR.x, topR.y, topR.w, topR.h, 4, 13)
+
+    // Subtitle
+    text(pen, topR.x + 12, topR.y + 20, view.L('배 1, LPS+대조 마우스 (관상 40 μm, 해마 CA1)', 'Litter 1, LPS+Iso (coronal 40 μm, CA1)'), 0.85, {
+      size: 11,
+      weight: 600,
+      color: CORAL,
+    })
+
+    // 3 Coronal slices
+    const sliceScale = narrow ? 0.88 : 0.84
+    const sliceY = topR.y + (narrow ? 60 : 74)
+    const sliceXs = narrow
+      ? [topR.x + 58, topR.x + 165, topR.x + 272]
+      : [topR.x + 48, topR.x + 118, topR.x + 188]
+
+    FOCUS_SLICES.forEach((val, idx) => {
+      const sa = phase(time, 6.0 + idx * 0.9, 6.8 + idx * 0.9)
+      const sLit = lit(time, 6.0 + idx * 0.9, 7.6 + idx * 0.9)
+      drawCoronalSlice(pen, sliceXs[idx], sliceY, sliceScale, sa, idx, `${val.toFixed(1)}`, sLit)
+      text(pen, sliceXs[idx], sliceY - 26 * sliceScale, view.L(`절편 ${idx + 1}`, `Slice ${idx + 1}`), sa * 0.72, {
+        size: 11,
+        align: 'center',
+      })
+    })
+
+    // Collapse curves from 3 slices to 1 mouse summary value (zero text overlap!)
+    const collapse = phase(time, 10.2, 12.2)
+    const avgHot = lit(time, 10.8, 14.0)
+    const boxX = topR.x + 240
+    const boxW = 78
+    const boxY = sliceY - 26
+    const boxH = 58
+    const boxCX = boxX + boxW / 2
+
+    if (collapse > 0) {
+      pen.save()
+      pen.strokeStyle = avgHot > 0 ? rgba(DEEP, 0.85) : rgba(TEAL, 0.7)
+      pen.lineWidth = 1.6
+      pen.lineCap = 'round'
+      pen.lineJoin = 'round'
+      if (narrow) {
+        const busY = sliceY + 42
+        const targetY = topR.y + 118
+        sliceXs.forEach((sx) => {
+          pen.beginPath()
+          pen.moveTo(sx, sliceY + 34)
+          pen.quadraticCurveTo(sx, busY, mix(sx, topR.x + 165, collapse), mix(busY, targetY, collapse))
+          pen.stroke()
+        })
+      } else {
+        // Clean bottom collector bus below the 3 numeric labels, rising into bottom-center of 1-mouse box
+        const busY = sliceY + 52
+        const stemTop = sliceY + 34
+        // Vertical stems down from each slice value to busY
+        sliceXs.forEach((sx) => {
+          pen.beginPath()
+          pen.moveTo(sx, stemTop)
+          pen.lineTo(sx, mix(stemTop, busY, clamp(collapse * 2)))
+          pen.stroke()
+        })
+        // Horizontal collector bar from slice 1 to boxCX, then vertical up into bottom edge of box
+        const hProg = clamp((collapse - 0.35) / 0.65)
+        if (hProg > 0) {
+          pen.beginPath()
+          pen.moveTo(sliceXs[0], busY)
+          pen.lineTo(mix(sliceXs[0], boxCX, hProg), busY)
+          pen.stroke()
+          if (hProg > 0.7) {
+            const upProg = (hProg - 0.7) / 0.3
+            pen.beginPath()
+            pen.moveTo(boxCX, busY)
+            pen.lineTo(boxCX, mix(busY, boxY + boxH + 2, upProg))
+            pen.stroke()
+          }
+        }
+      }
+      pen.restore()
+
+      // 1 Mouse summary badge
+      const ba = phase(time, 11.2, 12.0)
+      if (ba > 0) {
+        if (narrow) {
+          pen.fillStyle = avgHot > 0 ? rgba(MARK, 0.45 * avgHot + 0.14) : rgba(TEAL, 0.12)
+          pen.beginPath()
+          pen.roundRect(topR.x + 68, topR.y + 118, 194, 34, 6)
+          pen.fill()
+          pen.strokeStyle = rgba(TEAL, 0.65)
+          pen.lineWidth = 1.2
+          pen.stroke()
+          text(pen, topR.x + 165, topR.y + 139, view.L(`마우스 1값 = 평균 ${FOCUS_MEAN} μm²`, `1 mouse value = mean ${FOCUS_MEAN}`), ba, {
+            size: 11.5,
+            weight: 600,
+            align: 'center',
+            color: TEAL,
+          })
+        } else {
+          pen.fillStyle = avgHot > 0 ? rgba(MARK, 0.45 * avgHot + 0.14) : rgba(TEAL, 0.12)
+          pen.beginPath()
+          pen.roundRect(boxX, boxY, boxW, boxH, 6)
+          pen.fill()
+          pen.strokeStyle = rgba(TEAL, 0.72)
+          pen.lineWidth = 1.2
+          pen.stroke()
+          text(pen, boxCX, boxY + 17, view.L('1마리', '1 mouse'), ba, { size: 11, weight: 600, align: 'center', color: TEAL })
+          text(pen, boxCX, boxY + 35, `${FOCUS_MEAN}`, ba, { size: 13.5, weight: 600, align: 'center', font: MONO, color: INK })
+          text(pen, boxCX, boxY + 50, view.L('평균 1값', '1 mean'), ba * 0.82, { size: 11, align: 'center' })
+        }
+      }
+    }
+
+    // Cohort summary strip along bottom of topR
+    const sumA = phase(time, 13.4, 14.4)
+    if (sumA > 0) {
+      const sy = topR.y + topR.h - (narrow ? 36 : 44)
+      pen.fillStyle = rgba(TEAL, 0.1 * sumA)
+      pen.beginPath()
+      pen.roundRect(topR.x + 10, sy, topR.w - 20, narrow ? 28 : 34, 4)
+      pen.fill()
+      text(
+        pen,
+        topR.x + topR.w / 2,
+        sy + (narrow ? 18 : 21),
+        view.L('절편 72장(기술 반복) → 24마리 → n = 6배', '72 slices (tech) → 24 mice → n = 6 litters'),
+        sumA,
+        { size: 11.5, weight: 600, align: 'center', color: TEAL }
+      )
+    }
+
+    pen.restore()
+  }
+
+  /** Draw a 1D paired-difference axis with individual points, mean diamond, and 95% CI bar */
+  function drawDiffPlot(pen, box, { title, badge, badgeHue, points, stat, isNaive, reveal, collapseT, view }) {
+    if (reveal <= 0) return
+    pen.save()
+    pen.globalAlpha *= reveal
+
+    // Header
+    text(pen, box.x, box.y + 14, title, 0.95, { size: 11.5, weight: 600, color: isNaive ? CORAL : TEAL })
+    pill(pen, box.x + box.w - (P.narrow ? 88 : 104), box.y, P.narrow ? 88 : 104, 20, badgeHue, badgeHue, badge, 1, 11)
+
+    // Value axis from -12 to +22
+    const vMin = -12
+    const vMax = 22
+    const ax0 = box.x + 8
+    const ax1 = box.x + box.w - 8
+    const toX = (v) => ax0 + ((v - vMin) / (vMax - vMin)) * (ax1 - ax0)
+    const zeroX = toX(0)
+    const dotY = box.y + (P.narrow ? 48 : 66)
+    const ciY = box.y + (P.narrow ? 72 : 102)
+
+    // Zero reference line (null effect = 0)
+    pen.strokeStyle = rgba(INK, 0.38)
+    pen.lineWidth = 1.1
+    pen.setLineDash([3, 3])
+    pen.beginPath()
+    pen.moveTo(zeroX, box.y + 26)
+    pen.lineTo(zeroX, ciY + 14)
+    pen.stroke()
+    pen.setLineDash([])
+    text(pen, zeroX, box.y + (P.narrow ? 34 : 38), view.L('차이 0', 'Diff 0'), 0.65, { size: 11, align: 'center' })
+
+    // Axis line
+    pen.strokeStyle = rgba(INK, 0.2)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.moveTo(ax0, ciY + 14)
+    pen.lineTo(ax1, ciY + 14)
+    pen.stroke()
+
+    // Plotted points (for proper plot, show triplets visibly collapsing into 6 litter means!)
+    if (isNaive) {
+      // 18 tightly clustered triplets (3 slices per litter pair)
+      LITTER_MEANS.forEach((m, lIdx) => {
+        SLICE_OFFSETS.forEach((off, sIdx) => {
+          const px = toX(m + off)
+          const py = dotY + (sIdx - 1) * (P.narrow ? 5.5 : 7)
+          pen.fillStyle = rgba(CORAL, 0.85)
+          pen.beginPath()
+          pen.arc(px, py, 3.2, 0, Math.PI * 2)
+          pen.fill()
+        })
+      })
+    } else {
+      // Animate 3 slices per litter collapsing to the 1 litter mean dot
+      LITTER_MEANS.forEach((m) => {
+        const mx = toX(m)
+        if (collapseT < 0.98) {
+          SLICE_OFFSETS.forEach((off, sIdx) => {
+            const px = mix(toX(m + off), mx, collapseT)
+            const py = mix(dotY + (sIdx - 1) * 7, dotY, collapseT)
+            pen.fillStyle = rgba(CORAL, 0.65 * (1 - collapseT))
+            pen.beginPath()
+            pen.arc(px, py, 3.0, 0, Math.PI * 2)
+            pen.fill()
+          })
+        }
+        pen.fillStyle = rgba(TEAL, 0.95)
+        pen.beginPath()
+        pen.arc(mx, dotY, mix(3.2, 5.2, collapseT), 0, Math.PI * 2)
+        pen.fill()
+        pen.strokeStyle = '#fff'
+        pen.lineWidth = 1
+        pen.stroke()
+      })
+    }
+
+    // 95% CI horizontal bar + mean marker
+    const ciL = toX(stat.mean - stat.ci)
+    const ciR = toX(stat.mean + stat.ci)
+    const meanX = toX(stat.mean)
+    const barHue = isNaive ? CORAL : TEAL
+
+    pen.strokeStyle = rgba(barHue, 0.95)
+    pen.lineWidth = 2.6
+    pen.beginPath()
+    pen.moveTo(ciL, ciY)
+    pen.lineTo(ciR, ciY)
+    pen.stroke()
+    for (const ex of [ciL, ciR]) {
+      pen.beginPath()
+      pen.moveTo(ex, ciY - 5)
+      pen.lineTo(ex, ciY + 5)
+      pen.stroke()
+    }
+    pen.fillStyle = rgba(barHue, 1)
+    pen.beginPath()
+    pen.arc(meanX, ciY, 4.5, 0, Math.PI * 2)
+    pen.fill()
+
+    // Exact computed annotation
+    const infoY = ciY + (P.narrow ? 28 : 34)
+    const ciStr = `95% CI [${(stat.mean - stat.ci).toFixed(1)}, ${(stat.mean + stat.ci).toFixed(1)}]`
+    text(pen, ax0, infoY, ciStr, 0.85, { size: 11, font: MONO, color: barHue })
+    const noteStr = isNaive
+      ? view.L('0 밖 → 위양성!', 'Misses 0 → false +!')
+      : view.L('0 포함 → 개체 변이 반영', 'Crosses 0 → honest CI')
+    text(pen, ax1, infoY, noteStr, 0.95, { size: 11, weight: 600, align: 'right', color: barHue })
+
+    pen.restore()
+  }
+
+  function drawComparison(pen, time, view) {
+    const { bot, narrow } = P
+    const come = phase(time, 15.2, 16.0)
+    if (come <= 0) return
+
+    pen.save()
+    pen.globalAlpha = come
+    text(
+      pen,
+      bot.x + 2,
+      bot.y - 8,
+      view.L('3. 72절편 독립 착시 vs n = 6배 대응 비교 (모의 데이터)', '3. Naive 72-slice count vs true n = 6 litters (Simulated data)'),
+      0.95,
+      { size: 11.5, weight: 600 }
+    )
+    paper(pen, bot.x, bot.y, bot.w, bot.h, 4, 13)
+
+    const leftRev = phase(time, 16.0, 17.2)
+    const rightRev = phase(time, 21.2, 22.4)
+    const collapseT = phase(time, 22.2, 24.4)
+
+    if (narrow) {
+      drawDiffPlot(pen, { x: bot.x + 10, y: bot.y + 10, w: bot.w - 20 }, {
+        title: view.L('72절편 독립 가정 (점=절편)', '72 slices independent (dot=slice)'),
+        badge: view.L('SE 과소추정', 'SE too small'),
+        badgeHue: CORAL,
+        stat: NAIVE,
+        isNaive: true,
+        reveal: leftRev,
+        collapseT: 0,
+        view,
+      })
+
+      pen.strokeStyle = rgba(INK, 0.14)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.moveTo(bot.x + 12, bot.y + 122)
+      pen.lineTo(bot.x + bot.w - 12, bot.y + 122)
+      pen.stroke()
+
+      drawDiffPlot(pen, { x: bot.x + 10, y: bot.y + 132, w: bot.w - 20 }, {
+        title: view.L('절편 평균 → n = 6배 (점=배)', 'Mouse mean → n = 6 (dot=litter)'),
+        badge: view.L('생물학적 반복', 'Bio replicate'),
+        badgeHue: TEAL,
+        stat: PROPER,
+        isNaive: false,
+        reveal: rightRev,
+        collapseT,
+        view,
+      })
+    } else {
+      drawDiffPlot(pen, { x: bot.x + 16, y: bot.y + 14, w: 318 }, {
+        title: view.L('72절편 독립 가정 (작은 점=절편)', '72 slices independent (dot = slice)'),
+        badge: view.L('SE 과소, 위양성', 'False positive'),
+        badgeHue: CORAL,
+        stat: NAIVE,
+        isNaive: true,
+        reveal: leftRev,
+        collapseT: 0,
+        view,
+      })
+
+      // Vertical divider
+      pen.strokeStyle = rgba(INK, 0.14)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.moveTo(bot.x + 348, bot.y + 14)
+      pen.lineTo(bot.x + 348, bot.y + bot.h - 14)
+      pen.stroke()
+
+      drawDiffPlot(pen, { x: bot.x + 362, y: bot.y + 14, w: 314 }, {
+        title: view.L('절편 평균 → n = 6배 (큰 점=배)', 'Collapsed → n = 6 litters (dot = litter)'),
+        badge: view.L('생물학적 반복 n=6', 'True n = 6'),
+        badgeHue: TEAL,
+        stat: PROPER,
+        isNaive: false,
+        reveal: rightRev,
+        collapseT,
+        view,
+      })
+    }
+
+    pen.restore()
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawLitters(pen, time, view)
+    drawBrainCollapse(pen, time, view)
+    drawComparison(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 726] : [722, 478]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < 5.2) return L('서로 다른 여섯 배에서 한배새끼 네 마리씩 모두 24마리를 네 처리군(식염수, LPS × 대조, 차단 항체)에 배정한다.', 'Six litters of four adult mice (24 total) are assigned across saline/LPS and isotype/blocking antibody.')
+      if (time < 10.2) return L('마우스 한 마리의 해마 CA1에서 관상 뇌 절편 3장을 자른다. 같은 뇌에서 나온 절편이라 값이 서로 비슷하다.', 'Three coronal hippocampal CA1 brain sections are sliced from one mouse; slices from the same brain cluster tightly.')
+      if (time < 15.2) return L('절편 3장의 값은 평균해 마우스 1마리의 1값으로 합친다. 절편 72장이 24마리 값과 n = 6배 짝 차이로 정리된다.', 'The three technical slices average into one mouse summary value: 72 slices collapse to 24 mice and n = 6 litters.')
+      if (time < 21.2) return L('모의 데이터에서 72장 절편을 독립 표본으로 세면 표준오차가 인위적으로 줄어 95% 신뢰구간이 0을 비켜 가는 위양성이 생긴다.', 'In simulated data, treating 72 slices as independent shrinks standard error and produces a false-positive CI missing zero.')
+      return L('절편을 마우스당 1값으로 합쳐 n = 6배로 분석하면 개체 간 실제 변이가 반영되어 신뢰구간이 넓어지고 위양성이 걸러진다.', 'Collapsing slices to one value per mouse (n = 6 litters) reflects real biological spread and removes the false positive.')
+    },
+    alt: ({ L }) =>
+      L(
+        '왼쪽 위에 한배새끼 6배 24마리가 네 처리군으로 배치되어 있고, 오른쪽 위에는 한 마리의 해마 관상 뇌 절편 3장이 평균 1값으로 합쳐지는 모습이 그려진다. 아래 모의 데이터 그래프는 72절편 독립 계산의 좁은 95% 신뢰구간과 n=6배 대응 분석의 넓은 95% 신뢰구간을 나란히 비교한다.',
+        'Top left shows 6 littermate blocks (24 mice across 4 treatments). Top right shows 3 coronal hippocampal brain sections from one mouse collapsing into 1 mouse mean. Bottom simulated plots compare the overly narrow CI from counting 72 slices as independent against the honest CI from n = 6 litters.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>

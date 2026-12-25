@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>자료 접수 단계, 승인 관문과 네 가지 완료 판정</title>
+</head>
+<body>
+<noscript><img src="ch07-step-gates.png" alt="서열 파일 12개를 check_delivery.py로 점검해 문제 파일 2개(B03-R-2, B05-R-3)는 발송 승인 관문에 보류하고 정상 파일 10개는 원자료 위치에 보관한 뒤 done-check.md에 작성, 저장, 발송, 업무 완료를 따로 판정하는 그림" style="width:100%"></noscript>
+<script src="player.js"></script>
+<script>
+/*
+ * 7장. 단계, 승인, 완료 근거.
+ *
+ * 회복기 서열 파일 12개가 들어오면 data-intake.md의 다섯 단계를 차례로 밟는다.
+ * 2단계에서 check_delivery.py가 파일 12/12, 체크섬 11/12, 이름 11/12를 세고
+ * 문제 파일 둘(B03-R-2 체크섬 불일치, B05-R-3 이름 불일치)을 가려낸다.
+ * 문제 없는 10개는 기다리지 않고 /data/raw/에 복사해 쓰기를 막고 체크섬을 다시 확인한다.
+ * 문제 2개는 보류하고 분석실 문의 초안을 쓴 뒤 '발송 승인' 관문에서 멈춘다.
+ * 마지막에 done-check.md에서 작성, 저장, 발송, 업무 완료를 따로 판정해 '부분 완료'로 마감한다.
+ */
+(() => {
+  const { clamp, mix, phase } = motion
+  const INK = [38, 56, 58]
+  const TEAL = [45, 106, 106]
+  const MARK = [255, 205, 72]
+  const DEEP = [214, 150, 20]
+  const CORAL = [214, 106, 84]
+  const BLUE = [92, 126, 178]
+  const GREEN = [58, 142, 128]
+  const PLUM = [150, 112, 168]
+  const MONO = "ui-monospace, Menlo, Consolas, 'PyeojinGothic', 'Apple SD Gothic Neo', monospace"
+  const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a})`
+
+  // 7장 본문 및 examples/neuroimmune-lab/shared/incoming/2026-11-16/intake.md의 실제 12개 파일
+  const FILES = [
+    { id: 'B01-R-1', ok: true },
+    { id: 'B01-R-2', ok: true },
+    { id: 'B02-R-1', ok: true },
+    { id: 'B02-R-2', ok: true },
+    { id: 'B03-R-1', ok: true },
+    { id: 'B03-R-2', ok: false, reason: 'md5' },
+    { id: 'B04-R-1', ok: true },
+    { id: 'B04-R-2', ok: true },
+    { id: 'B05-R-1', ok: true },
+    { id: 'B05-R-3', ok: false, reason: 'name' },
+    { id: 'B06-R-1', ok: true },
+    { id: 'B06-R-2', ok: true },
+  ]
+  const VALID = FILES.filter((f) => f.ok)
+
+  // 시각(초)
+  const T_STEP1 = 0.4
+  const T_STEP2 = 4.6
+  const T_SCAN_END = 10.6
+  const T_STEP3 = 11.4
+  const T_STEP4 = 17.4
+  const T_STEP5 = 23.0
+  const END = 30
+
+  let P
+
+  function setup(view) {
+    const { narrow } = view
+    const W = narrow ? 350 : 722
+    const H = narrow ? 814 : 470
+    if (narrow) {
+      P = {
+        W, H, narrow, font: view.font,
+        ribbon: { x: 12, y: 24, w: 326, h: 36 },
+        inc: { x: 12, y: 80, w: 326, h: 146 },
+        chk: { x: 12, y: 248, w: 326, h: 74 },
+        raw: { x: 12, y: 344, w: 158, h: 168 },
+        gate: { x: 180, y: 344, w: 158, h: 168 },
+        done: { x: 12, y: 534, w: 326, h: 266 },
+      }
+    } else {
+      P = {
+        W, H, narrow, font: view.font,
+        ribbon: { x: 14, y: 24, w: 694, h: 40 },
+        inc: { x: 14, y: 88, w: 226, h: 204 },
+        chk: { x: 14, y: 314, w: 226, h: 142 },
+        raw: { x: 256, y: 88, w: 222, h: 174 },
+        gate: { x: 256, y: 282, w: 222, h: 174 },
+        done: { x: 494, y: 88, w: 214, h: 368 },
+      }
+    }
+  }
+
+  function txt(pen, x, y, str, alpha, { size = 11.5, weight = 400, align = 'left', color = INK, font = P.font } = {}) {
+    if (alpha <= 0 || !str) return
+    pen.save()
+    pen.font = `${weight} ${size}px ${font}`
+    pen.textAlign = align
+    pen.fillStyle = rgba(color, alpha)
+    pen.fillText(str, x, y)
+    pen.restore()
+  }
+
+  function sheet(pen, x, y, w, h, r = 6, alpha = 1, border = INK, borderA = 0.17) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.shadowColor = 'rgba(28,52,56,0.18)'
+    pen.shadowBlur = 12
+    pen.shadowOffsetY = 3
+    pen.fillStyle = '#fff'
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.fill()
+    pen.restore()
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(border, borderA)
+    pen.lineWidth = 1
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, r)
+    pen.stroke()
+    pen.restore()
+  }
+
+  function pill(pen, x, y, str, color, alpha, { size = 11, solid = false } = {}) {
+    if (alpha <= 0) return 0
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 ${size}px ${P.font}`
+    const w = pen.measureText(str).width + 12
+    const h = 19
+    pen.fillStyle = rgba(color, solid ? 1 : 0.14)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 9.5)
+    pen.fill()
+    if (!solid) {
+      pen.strokeStyle = rgba(color, 0.5)
+      pen.lineWidth = 0.9
+      pen.stroke()
+    }
+    pen.fillStyle = solid ? '#fff' : rgba(color, 1)
+    pen.textAlign = 'center'
+    pen.fillText(str, x + w / 2, y + 13.5)
+    pen.restore()
+    return w
+  }
+
+  function highlight(pen, x, y, w, h, alpha) {
+    if (alpha <= 0) return
+    pen.fillStyle = rgba(MARK, alpha)
+    pen.beginPath()
+    pen.roundRect(x, y, w, h, 4)
+    pen.fill()
+  }
+
+  function fileLabel(pen, x, y, text, alpha, isMono = true) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.font = `600 11.5px ${isMono ? MONO : P.font}`
+    pen.textAlign = 'left'
+    const dot = isMono ? text.lastIndexOf('.') : -1
+    if (dot > 0) {
+      const stem = text.slice(0, dot)
+      pen.fillStyle = rgba(INK, 0.92)
+      pen.fillText(stem, x, y)
+      pen.fillStyle = rgba(TEAL, 1)
+      pen.fillText(text.slice(dot), x + pen.measureText(stem).width, y)
+    } else {
+      pen.fillStyle = rgba(INK, 0.9)
+      pen.fillText(text, x, y)
+    }
+    pen.restore()
+  }
+
+  function lockIcon(pen, x, y, color, alpha) {
+    if (alpha <= 0) return
+    pen.save()
+    pen.globalAlpha *= alpha
+    pen.strokeStyle = rgba(color, 1)
+    pen.fillStyle = rgba(color, 1)
+    pen.lineWidth = 1.6
+    pen.beginPath()
+    pen.arc(x, y - 4, 4, Math.PI, 0)
+    pen.stroke()
+    pen.beginPath()
+    pen.roundRect(x - 5.5, y - 4, 11, 8.5, 2)
+    pen.fill()
+    pen.restore()
+  }
+
+  const lit = (time, a, b) => phase(time, a, a + 0.35) * (1 - phase(time, b, b + 0.45))
+
+  /* ---- 상단 data-intake.md 5단계 리본 ---- */
+
+  function drawRibbon(pen, time, view) {
+    const { x, y, w, h } = P.ribbon
+    const { narrow } = P
+    fileLabel(pen, x + 2, y - 7, 'data-intake.md', 1, true)
+    sheet(pen, x, y, w, h, 6, 1)
+
+    const steps = narrow
+      ? [view.L('1 도착', '1 Log'), view.L('2 점검', '2 QC'), view.L('3 보관', '3 Raw'), view.L('4 승인', '4 Gate'), view.L('5 마감', '5 End')]
+      : [
+          view.L('1. 도착 기록', '1. Arrival log'),
+          view.L('2. 점검 스크립트', '2. QC script'),
+          view.L('3. 원자료 보관', '3. Raw store'),
+          view.L('4. 문제 알림 (승인)', '4. Alert (gate)'),
+          view.L('5. 완료 확인', '5. Done check'),
+        ]
+    const starts = [T_STEP1, T_STEP2, T_STEP3, T_STEP4, T_STEP5]
+    const ends = [T_STEP2, T_STEP3, T_STEP4, T_STEP5, END + 1]
+    const sw = (w - 16 - 4 * 5) / 5
+
+    steps.forEach((lbl, i) => {
+      const sx = x + 8 + i * (sw + 5)
+      const sy = y + 6
+      const sh = h - 12
+      const active = time >= starts[i] && time < ends[i]
+      const done = time >= ends[i]
+      const paused = i === 3 && time >= T_STEP5
+
+      if (active) {
+        pen.fillStyle = rgba(MARK, 0.72)
+      } else if (paused) {
+        pen.fillStyle = rgba(CORAL, 0.16)
+      } else if (done) {
+        pen.fillStyle = rgba(GREEN, 0.16)
+      } else {
+        pen.fillStyle = rgba(INK, 0.06)
+      }
+      pen.beginPath()
+      pen.roundRect(sx, sy, sw, sh, 4)
+      pen.fill()
+      if (paused) {
+        pen.strokeStyle = rgba(CORAL, 0.6)
+        pen.lineWidth = 1
+        pen.stroke()
+      }
+      txt(pen, sx + sw / 2, sy + sh / 2 + 4, lbl, active || done || paused ? 1 : 0.62, {
+        size: 11,
+        weight: active || paused ? 600 : 500,
+        align: 'center',
+        color: paused ? CORAL : done ? TEAL : INK,
+      })
+    })
+  }
+
+  /* ---- incoming/ 12개 FASTQ 파일 좌표 ---- */
+
+  function incCardRect(i) {
+    const { x, y, w, h } = P.inc
+    const { narrow } = P
+    const cols = narrow ? 4 : 3
+    const rows = narrow ? 3 : 4
+    const padX = 10
+    const padTop = 30
+    const gapX = 6
+    const gapY = 6
+    const cw = (w - padX * 2 - (cols - 1) * gapX) / cols
+    const ch = (h - padTop - 12 - (rows - 1) * gapY) / rows
+    const c = i % cols
+    const r = Math.floor(i / cols)
+    return { x: x + padX + c * (cw + gapX), y: y + padTop + r * (ch + gapY), w: cw, h: ch }
+  }
+
+  function rawSlotRect(k) {
+    const { x, y, w } = P.raw
+    const { narrow } = P
+    const cols = 2
+    const padX = narrow ? 8 : 10
+    const padTop = narrow ? 30 : 30
+    const gapX = 6
+    const gapY = 4
+    const cw = (w - padX * 2 - gapX) / cols
+    const ch = narrow ? 18.5 : 19
+    return { x: x + padX + (k % cols) * (cw + gapX), y: y + padTop + Math.floor(k / cols) * (ch + gapY), w: cw, h: ch }
+  }
+
+  function drawIncoming(pen, time, view) {
+    const { x, y, w, h } = P.inc
+    const come = phase(time, T_STEP1, T_STEP1 + 0.6)
+    fileLabel(pen, x + 2, y - 7, 'incoming/2026-11-16/', come, true)
+    sheet(pen, x, y, w, h, 6, come)
+
+    const countIn = Math.min(12, Math.floor(clamp((time - T_STEP1) / 3.2) * 12 + 0.999))
+    txt(pen, x + 10, y + 20, view.L(`FASTQ 파일 ${countIn}/12 (원본 유지)`, `FASTQ files ${countIn}/12 (kept intact)`), come, { size: 11, weight: 600, color: TEAL })
+
+    const scanProg = clamp((time - T_STEP2) / (T_SCAN_END - T_STEP2))
+    const scanned = Math.floor(scanProg * 12 + 0.0001)
+
+    FILES.forEach((f, i) => {
+      const cardIn = phase(time, T_STEP1 + i * 0.24, T_STEP1 + i * 0.24 + 0.45)
+      if (cardIn <= 0) return
+      const r = incCardRect(i)
+      const isNow = scanProg > 0 && scanProg < 1 && i === scanned
+      const checked = i < scanned
+
+      let bg = rgba(INK, 0.05)
+      let bd = rgba(INK, 0.22)
+      let tc = INK
+      if (isNow) {
+        bg = rgba(MARK, 0.85)
+        bd = rgba(DEEP, 0.95)
+      } else if (checked) {
+        bg = f.ok ? rgba(GREEN, 0.13) : rgba(CORAL, 0.18)
+        bd = f.ok ? rgba(GREEN, 0.65) : rgba(CORAL, 0.9)
+        tc = f.ok ? TEAL : CORAL
+      }
+      pen.save()
+      pen.globalAlpha *= cardIn
+      pen.fillStyle = bg
+      pen.beginPath()
+      pen.roundRect(r.x, r.y + 6 * (1 - cardIn), r.w, r.h, 4)
+      pen.fill()
+      pen.strokeStyle = bd
+      pen.lineWidth = !f.ok && checked ? 1.4 : 0.9
+      pen.stroke()
+      txt(pen, r.x + r.w / 2, r.y + r.h / 2 + 4 + 6 * (1 - cardIn), f.id, 1, {
+        size: 11,
+        weight: !f.ok && checked ? 600 : 500,
+        align: 'center',
+        color: tc,
+      })
+      pen.restore()
+    })
+  }
+
+  /* ---- check_delivery.py 출력 ---- */
+
+  function drawCheckScript(pen, time, view) {
+    const { x, y, w, h } = P.chk
+    const { narrow } = P
+    const come = phase(time, T_STEP2 - 0.2, T_STEP2 + 0.45)
+    if (come <= 0) return
+    fileLabel(pen, x + 2, y - 7, 'check_delivery.py', come, true)
+    sheet(pen, x, y, w, h, 6, come, BLUE, 0.35)
+
+    const scanProg = clamp((time - T_STEP2) / (T_SCAN_END - T_STEP2))
+    const scanned = Math.min(12, Math.floor(scanProg * 12 + 0.001))
+    const done = phase(time, T_SCAN_END - 0.2, T_SCAN_END + 0.4)
+    if (lit(time, T_STEP2, T_SCAN_END + 0.4) > 0) {
+      highlight(pen, x + 8, y + 8, w - 16, 22, 0.42 * lit(time, T_STEP2, T_SCAN_END + 0.4))
+    }
+
+    const nFile = scanned
+    const nMd5 = scanned - (scanned > 5 ? 1 : 0)
+    const nName = scanned - (scanned > 9 ? 1 : 0)
+
+    if (narrow) {
+      txt(pen, x + 10, y + 23, view.L(`파일 ${nFile}/12, 체크섬 ${nMd5}/12, 이름 ${nName}/12`, `Files ${nFile}/12, md5 ${nMd5}/12, names ${nName}/12`), come, { size: 11, weight: 600, font: MONO, color: TEAL })
+      txt(pen, x + 10, y + 45, view.L('문제 2건: B03-R-2(체크섬), B05-R-3(이름)', '2 issues: B03-R-2 (md5), B05-R-3 (name)'), done, { size: 11, weight: 600, color: CORAL })
+      txt(pen, x + 10, y + 63, view.L('스크립트는 세기만 하고 파일을 고치지 않음', 'Script counts only; never edits files'), done * 0.78, { size: 11 })
+    } else {
+      txt(pen, x + 12, y + 24, view.L(`파일 ${nFile}/12`, `Files ${nFile}/12`), come, { size: 11.5, weight: 600, font: MONO, color: TEAL })
+      txt(pen, x + 12, y + 44, view.L(`체크섬 ${nMd5}/12`, `md5 ${nMd5}/12`), come, { size: 11.5, weight: 600, font: MONO, color: nMd5 < nFile || done > 0.5 ? CORAL : TEAL })
+      txt(pen, x + 114, y + 44, view.L(`이름 ${nName}/12`, `names ${nName}/12`), come, { size: 11.5, weight: 600, font: MONO, color: done > 0.5 ? CORAL : TEAL })
+
+      pen.strokeStyle = rgba(INK, 0.14 * come)
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(x + 10, y + 56)
+      pen.lineTo(x + w - 10, y + 56)
+      pen.stroke()
+
+      const f1 = phase(time, T_STEP2 + 2.8, T_STEP2 + 3.4)
+      const f2 = phase(time, T_STEP2 + 4.8, T_STEP2 + 5.4)
+      txt(pen, x + 12, y + 76, view.L('• B03-R-2  체크섬 다름', '• B03-R-2  md5 mismatch'), f1, { size: 11, weight: 600, color: CORAL })
+      txt(pen, x + 12, y + 96, view.L('• B05-R-3  표에 없는 이름', '• B05-R-3  not in sheet'), f2, { size: 11, weight: 600, color: CORAL })
+      txt(pen, x + 12, y + 124, view.L('세기만 함, 파일 자동 수정 없음', 'Counts only, no auto-edits'), done * 0.8, { size: 11, color: INK })
+    }
+  }
+
+  /* ---- 3단계: /data/raw/ 원자료 보관 ---- */
+
+  function drawRawStorage(pen, time, view) {
+    const { x, y, w, h } = P.raw
+    const { narrow } = P
+    const come = phase(time, T_STEP3 - 0.3, T_STEP3 + 0.4)
+    if (come <= 0) return
+    fileLabel(pen, x + 2, y - 7, narrow ? '/data/raw/' : '/data/raw/recovery-lps/', come, true)
+    sheet(pen, x, y, w, h, 6, come, GREEN, 0.42)
+
+    const copyProg = clamp((time - T_STEP3) / 4.2)
+    const landed = Math.floor(copyProg * VALID.length + 0.0001)
+    const rechecked = phase(time, T_STEP3 + 4.2, T_STEP3 + 5.1)
+
+    txt(pen, x + 10, y + 21, view.L(`정상 10개 즉시 복사`, `Copy 10 valid at once`), come, { size: 11, weight: 600, color: GREEN })
+    if (rechecked > 0) lockIcon(pen, x + w - 16, y + 17, TEAL, rechecked)
+
+    VALID.forEach((f, k) => {
+      const slot = rawSlotRect(k)
+      const t = clamp((time - (T_STEP3 + k * 0.35)) / 0.85)
+      if (t <= 0) return
+      const e = phase(t, 0, 1)
+      if (e >= 1) {
+        pen.fillStyle = rgba(GREEN, 0.14)
+        pen.beginPath()
+        pen.roundRect(slot.x, slot.y, slot.w, slot.h, 3)
+        pen.fill()
+        pen.strokeStyle = rgba(GREEN, 0.5)
+        pen.lineWidth = 0.8
+        pen.stroke()
+        txt(pen, slot.x + slot.w / 2, slot.y + slot.h / 2 + 4, f.id, 1, { size: 11, weight: 500, align: 'center', color: TEAL })
+      } else {
+        // incoming에서 복사되어 날아가는 파일 조각
+        const src = incCardRect(FILES.findIndex((x0) => x0.id === f.id))
+        const fx = mix(src.x + src.w / 2, slot.x + slot.w / 2, e)
+        const fy = mix(src.y + src.h / 2, slot.y + slot.h / 2, e) - 18 * Math.sin(Math.PI * e)
+        pen.fillStyle = rgba(MARK, 0.92)
+        pen.beginPath()
+        pen.roundRect(fx - slot.w / 2, fy - slot.h / 2, slot.w, slot.h, 3)
+        pen.fill()
+        txt(pen, fx, fy + 4, f.id, 1, { size: 11, weight: 600, align: 'center', color: INK })
+      }
+    })
+
+    // 하단 재검증 결과
+    const fy = y + h - 10
+    if (rechecked > 0) {
+      if (lit(time, T_STEP3 + 4.2, T_STEP4) > 0) highlight(pen, x + 8, fy - 14, w - 16, 18, 0.5 * lit(time, T_STEP3 + 4.2, T_STEP4))
+      txt(pen, x + 10, fy, narrow ? view.L('재검증 10/10, 잠금', '10/10, read-only') : view.L('재검증 10/10, 쓰기 금지', 'Re-hash 10/10, read-only'), rechecked, { size: 11, weight: 600, color: GREEN })
+    } else {
+      txt(pen, x + 10, fy, view.L(`복사 중 ${landed}/10`, `Copying ${landed}/10`), come * 0.72, { size: 11, color: TEAL })
+    }
+  }
+
+  /* ---- 4단계: 문제 2건 보류 + 발송 승인 관문 ---- */
+
+  function drawApprovalGate(pen, time, view) {
+    const { x, y, w, h } = P.gate
+    const { narrow } = P
+    const come = phase(time, T_STEP4 - 0.3, T_STEP4 + 0.5)
+    if (come <= 0) return
+    fileLabel(pen, x + 2, y - 7, narrow ? view.L('보류, 승인 관문', 'Hold, Gate') : view.L('문제 보류, 승인 관문', 'Hold, Approval gate'), come, false)
+    sheet(pen, x, y, w, h, 6, come, CORAL, 0.48)
+
+    const active = lit(time, T_STEP4, T_STEP5)
+    if (active > 0) highlight(pen, x + 8, y + 8, w - 16, 22, 0.4 * active)
+
+    txt(pen, x + 10, y + 22, view.L('문제 2건 따로 보류', '2 files held back'), come, { size: 11, weight: 600, color: CORAL })
+
+    // 문제 파일 2개 칩
+    const c1 = phase(time, T_STEP4 + 0.3, T_STEP4 + 0.9)
+    const c2 = phase(time, T_STEP4 + 0.7, T_STEP4 + 1.3)
+    const chipW = (w - 26) / 2
+    if (c1 > 0) {
+      pen.fillStyle = rgba(CORAL, 0.14 * c1)
+      pen.beginPath()
+      pen.roundRect(x + 10, y + 32, chipW, 34, 4)
+      pen.fill()
+      txt(pen, x + 10 + chipW / 2, y + 47, 'B03-R-2', c1, { size: 11, weight: 600, align: 'center', color: CORAL })
+      txt(pen, x + 10 + chipW / 2, y + 61, view.L('체크섬', 'md5'), c1 * 0.85, { size: 11, align: 'center', color: INK })
+    }
+    if (c2 > 0) {
+      pen.fillStyle = rgba(CORAL, 0.14 * c2)
+      pen.beginPath()
+      pen.roundRect(x + 16 + chipW, y + 32, chipW, 34, 4)
+      pen.fill()
+      txt(pen, x + 16 + chipW * 1.5, y + 47, 'B05-R-3', c2, { size: 11, weight: 600, align: 'center', color: CORAL })
+      txt(pen, x + 16 + chipW * 1.5, y + 61, view.L('이름(R-2?)', 'name'), c2 * 0.85, { size: 11, align: 'center', color: INK })
+    }
+
+    // 메일 초안 문서 + 발송 승인 관문선
+    const draftIn = phase(time, T_STEP4 + 1.4, T_STEP4 + 2.2)
+    if (draftIn > 0) {
+      const dy = y + 74
+      pen.fillStyle = '#f8fafa'
+      pen.beginPath()
+      pen.roundRect(x + 10, dy, w - 20, narrow ? 36 : 46, 4)
+      pen.fill()
+      pen.strokeStyle = rgba(INK, 0.2 * draftIn)
+      pen.lineWidth = 0.8
+      pen.stroke()
+      txt(pen, x + 16, dy + 16, view.L('분석실 문의 초안 작성', 'Core inquiry draft'), draftIn, { size: 11, weight: 600 })
+      txt(pen, x + 16, dy + 31, narrow ? view.L('재전송, 이름 확인', 'Resend & name?') : view.L('재전송 요청, B05-R-2 여부', 'Request resend, check B05-R-2'), draftIn * 0.8, { size: 11 })
+    }
+
+    // 발송 승인 멈춤 막대
+    const stopIn = phase(time, T_STEP4 + 2.7, T_STEP4 + 3.4)
+    if (stopIn > 0) {
+      const gy = y + h - 34
+      pen.fillStyle = rgba(PLUM, 0.14 * stopIn)
+      pen.beginPath()
+      pen.roundRect(x + 10, gy, w - 20, 24, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(PLUM, 0.72 * stopIn)
+      pen.lineWidth = 1.2
+      pen.stroke()
+      lockIcon(pen, x + 22, gy + 12, PLUM, stopIn)
+      txt(pen, x + 34, gy + 16, narrow ? view.L('발송 승인 대기', 'Await send OK') : view.L('발송 승인 대기, 자동 발송 안 함', 'Await send approval, held'), stopIn, { size: 11, weight: 600, color: PLUM })
+    }
+  }
+
+  /* ---- 5단계: done-check.md 네 가지 끝 따로 판정 ---- */
+
+  function drawDoneCheck(pen, time, view) {
+    const { x, y, w, h } = P.done
+    const { narrow } = P
+    const come = phase(time, T_STEP5 - 0.3, T_STEP5 + 0.4)
+    if (come <= 0) return
+    fileLabel(pen, x + 2, y - 7, 'done-check.md', come, true)
+    sheet(pen, x, y, w, h, 6, come, TEAL, 0.35)
+
+    txt(pen, x + 12, y + 23, view.L('완료 확인 (네 상태 분리)', 'Done check (4 states)'), come, { size: 12, weight: 600, color: TEAL })
+
+    const items = [
+      {
+        label: view.L('작성', 'Drafted'),
+        ev: view.L('intake.md, 메일 초안', 'intake.md & email draft'),
+        badge: view.L('완료', 'Done'),
+        color: GREEN,
+        at: T_STEP5 + 0.4,
+      },
+      {
+        label: view.L('저장', 'Stored'),
+        ev: view.L('/data/raw/ 재검증 10/10', '/data/raw/ re-hash 10/10'),
+        badge: '10/12',
+        color: GREEN,
+        at: T_STEP5 + 1.5,
+      },
+      {
+        label: view.L('발송', 'Sent'),
+        ev: view.L('초안만 있음 (승인 대기)', 'Draft only (awaiting OK)'),
+        badge: view.L('미발송', 'Unsent'),
+        color: CORAL,
+        at: T_STEP5 + 2.6,
+      },
+      {
+        label: view.L('업무 완료', 'Task done'),
+        ev: view.L('2건 회신, 재전송 대기', 'Waiting on 2 items'),
+        badge: view.L('부분 완료', 'Partial'),
+        color: PLUM,
+        at: T_STEP5 + 3.8,
+      },
+    ]
+
+    const rowH = narrow ? 42 : 60
+    const startY = y + 36
+    items.forEach((it, i) => {
+      const ry = startY + i * (rowH + (narrow ? 6 : 10))
+      const on = phase(time, it.at, it.at + 0.65)
+      if (on <= 0) return
+      const fresh = lit(time, it.at, it.at + 1.0)
+
+      pen.fillStyle = fresh > 0 ? rgba(MARK, 0.42 * fresh) : rgba(it.color, 0.07 * on)
+      pen.beginPath()
+      pen.roundRect(x + 10, ry, w - 20, rowH, 5)
+      pen.fill()
+      pen.strokeStyle = rgba(it.color, 0.35 * on)
+      pen.lineWidth = 0.9
+      pen.stroke()
+
+      if (narrow) {
+        txt(pen, x + 18, ry + 16, it.label, on, { size: 11.5, weight: 600, color: INK })
+        txt(pen, x + 18, ry + 32, it.ev, 0.8 * on, { size: 11, color: INK })
+        pen.font = `600 11px ${P.font}`
+        const bw = pen.measureText(it.badge).width + 12
+        pill(pen, x + w - 18 - bw, ry + 9, it.badge, it.color, on, { size: 11, solid: i >= 2 })
+      } else {
+        txt(pen, x + 18, ry + 22, it.label, on, { size: 12, weight: 600, color: INK })
+        pen.font = `600 11px ${P.font}`
+        const bw = pen.measureText(it.badge).width + 12
+        pill(pen, x + w - 18 - bw, ry + 8, it.badge, it.color, on, { size: 11, solid: i >= 2 })
+        txt(pen, x + 18, ry + 45, it.ev, 0.82 * on, { size: 11, color: INK })
+      }
+    })
+
+    // 하단 판정 요약
+    const fin = phase(time, T_STEP5 + 4.8, T_STEP5 + 5.5)
+    if (fin > 0) {
+      const fy = y + h - (narrow ? 28 : 44)
+      pen.strokeStyle = rgba(INK, 0.14 * fin)
+      pen.lineWidth = 0.8
+      pen.beginPath()
+      pen.moveTo(x + 12, fy - 10)
+      pen.lineTo(x + w - 12, fy - 10)
+      pen.stroke()
+      txt(pen, x + 12, fy + 6, view.L('확인 안 함: 서열 품질', 'Unchecked: read quality'), 0.8 * fin, { size: 11 })
+      if (!narrow) {
+        txt(pen, x + 12, fy + 26, view.L('초안 작성 ≠ 발송 ≠ 완료', 'Draft ≠ Sent ≠ Complete'), fin, { size: 11.5, weight: 600, color: PLUM })
+      }
+    }
+  }
+
+  function paint(pen, time, view) {
+    const { W, H } = P
+    pen.globalAlpha = 1
+    pen.globalCompositeOperation = 'source-over'
+    pen.fillStyle = '#e9eeee'
+    pen.fillRect(0, 0, W, H)
+
+    drawRibbon(pen, time, view)
+    drawIncoming(pen, time, view)
+    drawCheckScript(pen, time, view)
+    drawRawStorage(pen, time, view)
+    drawApprovalGate(pen, time, view)
+    drawDoneCheck(pen, time, view)
+  }
+
+  conceptAnimation({
+    seconds: END,
+    size: ({ narrow }) => (narrow ? [350, 814] : [722, 470]),
+    setup,
+    paint,
+    caption(time, { L }) {
+      if (time < T_STEP2) return L('회복기 서열 파일 12개가 들어오면 1단계에서 받은 폴더와 파일 수 12/12를 기록한다. 원본은 건드리지 않는다.', 'Twelve recovery FASTQ files arrive. Step 1 logs the folder and file count 12/12 without altering originals.')
+      if (time < T_STEP3) return L('2단계에서는 check_delivery.py가 파일 수, 체크섬, 이름을 세어 문제 파일 둘(B03-R-2, B05-R-3)을 가려낸다.', 'Step 2 runs check_delivery.py to count files, checksums, and names, flagging two defective files: B03-R-2 and B05-R-3.')
+      if (time < T_STEP4) return L('3단계는 문제 파일 둘을 기다리지 않는다. 정상 파일 10개만 /data/raw/로 복사하고 쓰기를 막은 뒤 체크섬을 다시 확인한다.', 'Step 3 does not wait on the 2 defects: the 10 valid files are copied to /data/raw/, locked read-only, and re-hashed 10/10.')
+      if (time < T_STEP5) return L('4단계는 문제 2건을 보류하고 분석실에 보낼 문의 초안을 쓴다. 메일은 발송 승인 관문 앞에서 멈춘다.', 'Step 4 holds the 2 defective files, drafts an inquiry to the core, and stops at the send-approval gate.')
+      return L('5단계 done-check.md는 작성, 저장, 발송, 업무 완료를 따로 판정한다. 초안만 있고 발송 전이므로 판정은 부분 완료다.', 'Step 5 fills done-check.md separating drafted, stored, sent, and task done. With the email unsent, the verdict is partial.')
+    },
+    alt: ({ L }) =>
+      L(
+        'data-intake.md 다섯 단계가 서열 파일 12개에 차례로 적용된다. check_delivery.py가 B03-R-2(체크섬 불일치)와 B05-R-3(이름 불일치)을 찾아 보류와 발송 승인 관문으로 나누고, 정상 파일 10개는 /data/raw/에 보관해 10/10 재검증한다. done-check.md는 작성, 저장, 발송, 업무 완료를 따로 판정해 부분 완료로 기록한다.',
+        'data-intake.md runs step by step on 12 incoming FASTQ files. check_delivery.py flags B03-R-2 and B05-R-3 into a hold and send-approval gate while the 10 valid files copy to read-only raw storage (10/10 verified). done-check.md marks drafted, stored, sent, and task done separately as partial completion.'
+      ),
+  })
+})()
+</script>
+</body>
+</html>
