@@ -37,19 +37,4 @@
 
 * [19장. 규칙을 나누는 세 층](chapters/chapter19.md)
 * [20장. 도입하는 순서와 유지하는 시간](chapters/chapter20.md)
-* [맺음. 같이 쓰는 설계도 한 쪽](chapters/closing.md)
-
-## 부록
-
-* [부록 A. 도구별 진입 파일](appendix/a.md)
-* [부록 B. 견본 사용법](appendix/b.md)
-* [부록 C. 기계가 읽는 명세](appendix/c.md)
-* [부록 D. 신청의 유형과 제도의 말](appendix/d.md)
-* [부록 E. 분석 방법 워크벤치](appendix/e.md)
-* [부록 F. 용어의 표기와 표준 온톨로지](appendix/f.md)
-* [부록 G. 공개 자료](appendix/g.md)
-
-## 견본과 예
-
-* [견본 목록](templates/README.md)
-* [가상의 신경면역학 연구실](examples/neuroimmune-lab/README.md)
+* [에필로그. 같이 쓰는 설계도 한 쪽](chapters/closing.md)
