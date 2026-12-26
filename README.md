@@ -2,7 +2,7 @@
 
 저자: [안준용 (Joon-Yong An), 고려대학교](https://joonanlab.github.io/team/joonan)
 
-*마지막 수정: 2026년 12월 26일*
+*마지막 수정: 2026년 12월 27일*
 
 ![The System 표지](assets/the-system-cover.png)
 
@@ -15,51 +15,6 @@
 이 책은 앞서 펴낸 [LLM-Wiki 책](https://chaek.org/books/llm-wiki-for-scientists)의 논문 위키와 MCP 연결에서 한 걸음 더 나아간다. 하루에도 Claude Code, Codex, Gemini CLI, Antigravity, Kiro를 오가며 일하다 보면 어제 정한 약속이 오늘 다른 도구에서 곧잘 무너진다. 그래서 홈 디렉토리에 단일 규칙 저장소 한 곳을 두고 어떤 도구를 열든 맨 처음 그 폴더의 Markdown 파일부터 읽게 연결했다. 특정 앱에 묶인 훅이나 자동 메모리는 모두 접고 사람과 에이전트가 함께 읽는 텍스트 파일과 Git 이력만 남겼다.
 
 이 책은 내 연구실에서 3개월 넘게 매일 업무와 판단을 돌아보며 3,000건 넘는 커밋으로 규칙, 루프, 연구 설계도, 온톨로지를 고쳐 온 기록에서 출발했다. 동료 교수와 연구책임자, 박사후연구원과 대학원생이 자기 컴퓨터에서 바로 시험해 볼 수 있도록 절차와 표, 에이전트 실행 프롬프트를 함께 실었다. 본문에 등장하는 마우스 동물실험과 해마 microglia 전사체 사례는 설명을 위해 지어낸 가상의 신경면역학 연구실 이야기다. 등장인물과 코호트, 자료와 수치는 실제 연구 결과가 아니다.
-
----
-
-## 목차
-
-* [서문](chapters/preface.md)
-
-### 1부. 파일로 적은 약속
-
-* [1장. 개인화 에이전트 시대와 연구실의 하네스](chapters/chapter1.md)
-* [2장. Git과 에이전트](chapters/chapter2.md)
-* [3장. 첫날에 만들어보는 최소 하네스](chapters/chapter3.md)
-* [4장. 낱말 열 개의 온톨로지](chapters/chapter4.md)
-* [5장. 에이전트가 멈출 곳](chapters/chapter5.md)
-* [6장. 원자료 확인과 작업 기록](chapters/chapter6.md)
-
-### 2부. 되풀이되는 일의 루프
-
-* [7장. 루프를 찾고 고르는 법](chapters/chapter7.md)
-* [8장. 단계, 승인, 완료 근거](chapters/chapter8.md)
-* [9장. 위임과 독립 검토](chapters/chapter9.md)
-* [10장. 규칙과 루프를 고치는 법](chapters/chapter10.md)
-
-### 3부. 연구 설계도
-
-* [11장. 사람이 고르는 질문](chapters/chapter11.md)
-* [12장. 실행 전에 쓰는 설계안](chapters/chapter12.md)
-* [13장. 실험의 설계안](chapters/chapter13.md)
-* [14장. 작은 위키가 된 논문 한 편](chapters/chapter14.md)
-* [15장. 문장과 커밋의 역추적](chapters/chapter15.md)
-
-### 4부. 같은 구조로 확장하는 연구와 교수의 일
-
-* [16장. 약속과 근거를 잇는 연구과제 위키](chapters/chapter16.md)
-* [17장. 설계안에서 나오는 슬라이드와 보고서](chapters/chapter17.md)
-* [18장. 학습 모듈과 학생 훈련](chapters/chapter18.md)
-* [19장. 연구실 기록과 공개 교과서 집필](chapters/chapter19.md)
-* [20장. 메일, 캘린더, 행정을 묶는 연구책임자의 루프](chapters/chapter20.md)
-
-### 5부. 연구실이 함께 쓰는 체계
-
-* [21장. 규칙을 나누는 세 범위](chapters/chapter21.md)
-* [22장. 석 달의 소고와 규칙 다듬기](chapters/chapter22.md)
-* [23장. 도입하는 순서와 유지하는 시간](chapters/chapter23.md)
-* [에필로그. 같이 쓰는 설계도 한 쪽](chapters/closing.md)
 
 ---
 
