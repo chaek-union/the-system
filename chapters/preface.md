@@ -37,6 +37,6 @@
 | 독자 | 먼저 읽을 글 |
 |---|---|
 | 교수와 연구책임자 | 처음부터 끝까지. 시간이 빠듯하면 [개인화 에이전트 시대와 연구실의 하네스](chapter1.md), [Git과 에이전트](chapter2.md), [에이전트가 멈출 곳](chapter5.md), [작은 위키가 된 논문 한 편](chapter14.md), [메일, 캘린더, 행정을 묶는 연구책임자의 루프](chapter20.md), [석 달의 소고와 규칙 다듬기](chapter22.md), [도입하는 순서와 유지하는 시간](chapter23.md) |
-| 데이터 분석을 맡는 구성원 | [Git과 에이전트](chapter2.md), [첫날에 만들어보는 최소 하네스](chapter3.md), [낱말 열 개의 온톨로지](chapter4.md), [실행 전에 쓰는 설계안](chapter12.md), [작은 위키가 된 논문 한 편](chapter14.md), [문장과 커밋의 역추적](chapter15.md) |
-| 동물과 조직 실험을 맡는 구성원 | [Git과 에이전트](chapter2.md), [첫날에 만들어보는 최소 하네스](chapter3.md), [낱말 열 개의 온톨로지](chapter4.md), [사람이 고르는 질문](chapter11.md), [실험의 설계안](chapter13.md) |
+| 데이터 분석을 맡는 구성원 | [Git과 에이전트](chapter2.md), [첫날에 만들어보는 최소 하네스](chapter3.md), [용어 열 개의 온톨로지](chapter4.md), [실행 전에 쓰는 설계안](chapter12.md), [작은 위키가 된 논문 한 편](chapter14.md), [문장과 커밋의 역추적](chapter15.md) |
+| 동물과 조직 실험을 맡는 구성원 | [Git과 에이전트](chapter2.md), [첫날에 만들어보는 최소 하네스](chapter3.md), [용어 열 개의 온톨로지](chapter4.md), [사람이 고르는 질문](chapter11.md), [실험의 설계안](chapter13.md) |
 | 이미 LLM-Wiki나 규칙 파일을 쓰고 있는 연구자 | [Git과 에이전트](chapter2.md), [루프를 찾고 고르는 법](chapter7.md), [규칙과 루프를 고치는 법](chapter10.md), [메일, 캘린더, 행정을 묶는 연구책임자의 루프](chapter20.md), [석 달의 소고와 규칙 다듬기](chapter22.md)부터 끝까지 |

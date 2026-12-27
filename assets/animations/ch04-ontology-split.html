@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>뜻이 갈린 낱말을 나누고 되묻는 낱말에서 멈추는 과정</title>
+<title>뜻이 갈린 용어를 나누고 되묻는 용어에서 멈추는 과정</title>
 </head>
 <body>
-<noscript><img src="ch04-ontology-split.png" alt="뜻이 갈린 낱말을 나누고 되묻는 낱말에서 멈추는 과정" style="width:100%"></noscript>
+<noscript><img src="ch04-ontology-split.png" alt="뜻이 갈린 용어를 나누고 되묻는 용어에서 멈추는 과정" style="width:100%"></noscript>
 <script src="player.js"></script>
 <script>
 /*
- * 4장. 온톨로지와 되묻는 낱말.
+ * 4장. 온톨로지와 되묻는 용어.
  *
  * 왼쪽(1부): "샘플이 몇 개인가요?"라는 물음에 세 대화에서 마우스 24마리, 뇌 절편 72장,
- * 라이브러리 48개라는 서로 다른 답이 돌아온다. ontology.md 표에 세 낱말을 나누어 적으면
+ * 라이브러리 48개라는 서로 다른 답이 돌아온다. ontology.md 표에 세 용어를 나누어 적으면
  * 대상과 표본 수(마우스 개체 24마리)가 분명해진다.
- * 오른쪽(2부): "최종본 보내 주세요" 요청이 들어오면 에이전트는 되묻는 낱말 표에서 최종본을
+ * 오른쪽(2부): "최종본 보내 주세요" 요청이 들어오면 에이전트는 되묻는 용어 표에서 최종본을
  * 확인하고 세 파일(작업본, 발표본, 제출본)에 손대지 않은 채 멈춰 어느 파일인지 묻는다.
  */
 (() => {
@@ -226,7 +226,7 @@
     pen.strokeStyle = 'rgba(38,56,58,0.16)'
     pen.lineWidth = 1
     pen.stroke()
-    text(pen, view.L('1. 뜻이 갈린 낱말 나누기', '1. Split an ambiguous word'), act1.x + 12, act1.y + 23, come, { size: 13, weight: 600, color: TEAL })
+    text(pen, view.L('1. 뜻이 갈린 용어 나누기', '1. Split an ambiguous word'), act1.x + 12, act1.y + 23, come, { size: 13, weight: 600, color: TEAL })
 
     const qw = narrow ? 196 : 210
     const qh = 28
@@ -312,7 +312,7 @@
       pen.roundRect(onto.x, onto.y + dy, onto.w, 26, [5, 5, 0, 0])
       pen.fill()
       text(pen, 'ontology.md', onto.x + 11, onto.y + dy + 17, 1, { size: 12, weight: 600, font: MONO, color: TEAL })
-      text(pen, view.L('세 낱말로 구분', '3 distinct terms'), onto.x + onto.w - 11, onto.y + dy + 17, 0.9, { size: 11, weight: 600, align: 'right', color: TEAL })
+      text(pen, view.L('세 용어로 구분', '3 distinct terms'), onto.x + onto.w - 11, onto.y + dy + 17, 0.9, { size: 11, weight: 600, align: 'right', color: TEAL })
 
       const col2 = onto.x + (narrow ? 116 : 122)
       const col3 = onto.x + (narrow ? 244 : 272)
@@ -387,7 +387,7 @@
     pen.strokeStyle = rgba(TEAL, 0.42)
     pen.lineWidth = 1.2
     pen.stroke()
-    text(pen, view.L('2. 되묻는 낱말에서 멈추기', '2. Halt on a clarify-first word'), act2.x + 12, act2.y + 23, 1, { size: 13, weight: 600, color: TEAL })
+    text(pen, view.L('2. 되묻는 용어에서 멈추기', '2. Halt on a clarify-first word'), act2.x + 12, act2.y + 23, 1, { size: 13, weight: 600, color: TEAL })
 
     const tabGlow = lit(time, T_HALT - 1.4, T_HALT + 1.0)
     paper(pen, askTab.x, askTab.y, askTab.w, askTab.h, 5, 8)
@@ -395,7 +395,7 @@
     pen.beginPath()
     pen.roundRect(askTab.x, askTab.y, askTab.w, 22, [5, 5, 0, 0])
     pen.fill()
-    text(pen, view.L('ontology.md: 되묻는 낱말', 'ontology.md: Clarify-first words'), askTab.x + 10, askTab.y + 15, 1, { size: 11, weight: 600, color: TEAL })
+    text(pen, view.L('ontology.md: 되묻는 용어', 'ontology.md: Clarify-first words'), askTab.x + 10, askTab.y + 15, 1, { size: 11, weight: 600, color: TEAL })
 
     const row1Y = askTab.y + 28
     if (time >= T_HALT - 1.4) {
@@ -530,7 +530,7 @@
     if (time < T_CONFLICT) return L('"샘플이 몇 개인가요?"라고 물으면 대화마다 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈린다.', 'Asking for "samples" yields 24 mice, 72 brain slices, or 48 libraries across chats.')
     if (time < T_ONTO) return L('세 답 모두 어떤 뜻으로는 맞지만 표본 수 기준이 충돌한다.', 'Each number is right in one sense, yet they conflict as a sample count.')
     if (time < T_ASK_TAB) return L('ontology.md에 마우스 개체, 뇌 절편, 라이브러리를 세 행으로 나누어 적으면 뜻과 표본 수가 분명해진다.', 'Splitting them into three rows in ontology.md makes each biological unit and count unambiguous.')
-    if (time < T_HALT) return L('요청에 "최종본"이 들어오면 에이전트는 ontology.md의 되묻는 낱말 표를 확인한다.', 'When a request contains "final version," the agent checks the clarify-first table in ontology.md.')
+    if (time < T_HALT) return L('요청에 "최종본"이 들어오면 에이전트는 ontology.md의 되묻는 용어 표를 확인한다.', 'When a request contains "final version," the agent checks the clarify-first table in ontology.md.')
     if (time < T_CLARIFY) return L('최종본은 뜻이 세 갈래이므로 에이전트는 어느 파일에도 손대지 않고 경계에서 멈춘다.', 'Because three files could match, the agent halts before touching any file.')
     return L('제출본, 발표본, 작업본 가운데 무엇인지 먼저 묻고 답을 받은 뒤에 일을 시작한다.', 'It asks whether the user means submitted, presented, or working copy before acting.')
   }
@@ -543,7 +543,7 @@
     caption,
     alt: ({ L }) =>
       L(
-        '왼쪽에서 샘플이라는 물음이 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈렸다가 ontology.md의 세 낱말로 정리된다. 오른쪽에서 최종본을 보내 달라는 요청이 들어오자 에이전트가 되묻는 낱말 표를 보고 세 파일 앞에서 멈춘 뒤 제출본, 발표본, 작업본 가운데 어느 파일인지 묻는다.',
+        '왼쪽에서 샘플이라는 물음이 마우스 24마리, 뇌 절편 72장, 라이브러리 48개로 갈렸다가 ontology.md의 세 용어로 정리된다. 오른쪽에서 최종본을 보내 달라는 요청이 들어오자 에이전트가 되묻는 용어 표를 보고 세 파일 앞에서 멈춘 뒤 제출본, 발표본, 작업본 가운데 어느 파일인지 묻는다.',
         'On the left, the ambiguous word sample splits into 24 mice, 72 brain slices, and 48 libraries before resolving into three terms in ontology.md. On the right, a request for the final version hits the clarify-first list, halting the agent before touching any file to ask which version is needed.'
       ),
   })
