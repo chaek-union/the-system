@@ -121,7 +121,7 @@
 | 실행한 사람 또는 에이전트 | `prov:Agent`(프로그램은 `prov:SoftwareAgent`) |
 | 결과 파일이 그 실행에서 생성됨 | `prov:wasGeneratedBy` |
 | 그 실행이 특정 입력 파일을 읽음 | `prov:used` |
-| 그 실행을 책임지고 맡은 사람 | `prov:wasAssociatedWith` |
+| 그 실행을 맡은 사람 | `prov:wasAssociatedWith` |
 
 ---
 

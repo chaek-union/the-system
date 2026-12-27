@@ -32,7 +32,7 @@
 * [16장. 약속과 근거를 잇는 연구과제 위키](chapters/chapter16.md)
 * [17장. 설계안에서 나오는 슬라이드와 보고서](chapters/chapter17.md)
 * [18장. 학습 모듈과 학생 훈련](chapters/chapter18.md)
-* [19장. 연구실 기록과 공개 교과서 집필](chapters/chapter19.md)
+* [19장. AI 시대의 교과서 작성하기](chapters/chapter19.md)
 * [20장. 메일, 캘린더, 행정을 묶는 연구책임자의 루프](chapters/chapter20.md)
 
 ## 5부. 연구실이 함께 쓰는 체계
